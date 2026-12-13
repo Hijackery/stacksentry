@@ -400,6 +400,38 @@ def create_app(
             "services": list(config.settings.services),
             "require_2fa": config.settings.require_2fa,
             "terminal_origin": config.terminal_origin,
+            "diagnostics": {
+                "panel_type": config.settings.panel_type,
+                "panel_enabled": config.settings.panel_enabled,
+                "panel_verify_tls": config.settings.panel_verify_tls,
+                "expiring_soon_days": config.settings.expiring_soon_days,
+                "thresholds": {
+                    "cpu_warn": config.settings.cpu_warn,
+                    "cpu_crit": config.settings.cpu_crit,
+                    "mem_warn": config.settings.mem_warn,
+                    "mem_crit": config.settings.mem_crit,
+                    "disk_warn": config.settings.disk_warn,
+                    "disk_crit": config.settings.disk_crit,
+                },
+                "checks": {
+                    "tls": config.settings.check_tls,
+                    "tls_hosts": list(config.settings.check_tls_hosts),
+                    "http_urls": len(config.settings.check_http_urls),
+                    "dns_hosts": list(config.settings.check_dns_hosts),
+                    "backup_max_age_h": config.settings.check_backup_max_age_h,
+                    "smart": config.settings.check_smart,
+                },
+                "alerts": {
+                    "quiet_start": config.settings.alert_quiet_start,
+                    "quiet_end": config.settings.alert_quiet_end,
+                    "escalate_minutes": config.settings.alert_escalate_minutes,
+                    "notify_recovery": config.settings.alert_notify_recovery,
+                    "inbound_traffic_warn_gb": config.settings.inbound_traffic_warn_gb,
+                    "inbound_traffic_crit_gb": config.settings.inbound_traffic_crit_gb,
+                },
+                "heartbeat": bool(config.settings.heartbeat_url),
+                "update_check_interval": config.settings.update_check_interval,
+            },
         }
 
     async def update_payload(*, force: bool = False) -> dict[str, Any]:

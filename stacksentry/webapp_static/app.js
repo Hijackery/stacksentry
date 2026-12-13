@@ -13,9 +13,8 @@
   const BASE_TABS = [
     ["overview", "Обзор"], ["server", "Сервер"], ["services", "Службы"], ["panel", "Панель"],
     ["traffic", "Трафик"], ["subs", "Подписки"], ["history", "История"],
-    ["maintenance", "Обслуживание"], ["help", "Помощь"],
+    ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["help", "Помощь"],
   ];
-
   function readPins() {
     try {
       const saved = JSON.parse(localStorage.getItem("stacksentry.pins") || "[]");
@@ -85,6 +84,8 @@
     dashboardOpen: false,
     subsQuery: "",
     subsSort: "usage",
+    subsFilter: "all",
+    diagnostics: null,
     timer: null,
   };
 
@@ -124,13 +125,13 @@
   const EN_TABS = {
     overview: "Overview", server: "Server", services: "Services", panel: "Panel",
     traffic: "Traffic", subs: "Subscriptions", history: "History", maintenance: "Maintenance", help: "Help",
-    terminal: "Terminal",
+    terminal: "Terminal", diag: "Diagnostics",
   };
 
   const RU_EN = {
     "Обзор": "Overview", "Сервер": "Server", "Службы": "Services",
     "Панель": "Panel", "Трафик": "Traffic", "Подписки": "Subscriptions",
-    "История": "History", "Помощь": "Help", "Терминал": "Terminal",
+    "История": "History", "Помощь": "Help", "Терминал": "Terminal", "Диагностика": "Diagnostics",
     "Всё в норме": "All good", "Есть проблема": "Problem",
     "Требует внимания": "Needs attention", "Загрузка…": "Loading…",
     "Обновлено": "Updated", "служб": "services", "Нет данных": "No data",
@@ -255,6 +256,17 @@
   const displayName = (item) => item.email || item.sub_id || "—";
 
   let toastTimer = null;
+  function haptic(type = "light") {
+    try {
+      const feedback = tg && tg.HapticFeedback;
+      if (!feedback) return;
+      if (type === "success" || type === "error" || type === "warning") {
+        feedback.notificationOccurred(type);
+      } else {
+        feedback.impactOccurred(type);
+      }
+    } catch (_) { /* Telegram API не критичен */ }
+  }
   function showToast(text) {
     toast.textContent = text;
     toast.classList.add("show");
@@ -480,7 +492,7 @@
       renderMetric("CPU", fmtPercent(system.cpu_percent), system.cpu_percent, `${system.cpu_count || "?"} ядер · ${Math.round(system.cpu_freq_mhz || 0)} МГц`, "cpu"),
       renderMetric("RAM", fmtPercent(system.mem_percent), system.mem_percent, `${fmtBytes(system.mem_available_bytes)} доступно из ${fmtBytes(system.mem_total_bytes)}`, "mem"),
       renderMetric("Диск", fmtPercent(system.disk_percent), system.disk_percent, `${fmtBytes(system.disk_used_bytes)} из ${fmtBytes(system.disk_total_bytes)}`, "disk"),
-      renderMetric("Inode", fmtPercent(system.inode_percent), system.inode_percent, "файлы и inode"),
+      renderMetric("Inode", fmtPercent(system.inode_percent), system.inode_percent, "файлы и inode", "inode"),
     ].join("");
     return [
       renderHero(healthScore() >= 80 ? "ok" : healthScore() >= 55 ? "warn" : "bad", t("Сервер", "Server"), t("Подробные метрики и состояние железа.", "Detailed metrics and hardware state."), true),
@@ -520,7 +532,7 @@
       renderMetric("CPU", fmtPercent(system.cpu_percent), system.cpu_percent, `load avg ${Number(system.load1 || 0).toFixed(2)}`, "cpu"),
       renderMetric("RAM", fmtPercent(system.mem_percent), system.mem_percent, `${fmtBytes(system.mem_total_bytes * system.mem_percent / 100)} из ${fmtBytes(system.mem_total_bytes)}`, "mem"),
       renderMetric("Диск", fmtPercent(system.disk_percent), system.disk_percent, `${fmtBytes(system.disk_free_bytes)} свободно`, "disk"),
-      renderMetric("Inode", system.inode_percent > 0 ? fmtPercent(system.inode_percent) : "—", system.inode_percent, system.disk_forecast_days != null ? `диск ~${Math.round(system.disk_forecast_days)} дн.` : "файлы и inode"),
+      renderMetric("Inode", system.inode_percent > 0 ? fmtPercent(system.inode_percent) : "—", system.inode_percent, system.disk_forecast_days != null ? `диск ~${Math.round(system.disk_forecast_days)} дн.` : "файлы и inode", "inode"),
     ] : [
       renderMetric("CPU", "—", 0, "нет данных"),
       renderMetric("RAM", "—", 0, "нет данных"),
@@ -611,7 +623,7 @@
       ${info.remote_message ? `<p class="hint">${esc(info.remote_message)}</p>` : ""}
       <p class="hint">${t("Обновление запускается из webapp, но подтверждается в Telegram. Так привилегированное действие не покидает бота.", "The update is requested in the webapp but confirmed in Telegram, so the privileged action stays in the bot.")}</p>`;
     } else {
-      details = '<p class="hint">${t("Проверьте, есть ли новая версия StackSentry в main.", "Check whether a new StackSentry version is available in main.")}</p>';
+      details = `<p class="hint">${t("Проверьте, есть ли новая версия StackSentry в main.", "Check whether a new StackSentry version is available in main.")}</p>`;
     }
     const install = info && info.update_available === true
       ? `<button class="primary" type="button" data-request-update ${state.updateRequesting ? "disabled" : ""}>${state.updateRequesting ? "Запрашиваю…" : "⬆️ Обновить через бота"}</button>`
@@ -708,6 +720,63 @@
     if (value >= 28800) return t("8 часов", "8 hours");
     if (value >= 3600) return t("1 час", "1 hour");
     return t("15 минут", "15 minutes");
+  }
+
+  function diagBool(value) {
+    return value ? t("включено", "on") : t("выключено", "off");
+  }
+
+  function renderDiagnostics() {
+    const d = state.diagnostics;
+    if (!d) {
+      return emptyState(
+        t("Диагностика недоступна", "Diagnostics unavailable"),
+        t("Нет данных о настройках. Обновите приложение.", "No settings data. Refresh the app."),
+      );
+    }
+    const th = d.thresholds || {};
+    const checks = d.checks || {};
+    const alerts = d.alerts || {};
+    const row = (label, value) => `<div class="kv-row"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`;
+    const trafficOn = Number(alerts.inbound_traffic_warn_gb) > 0;
+    const quiet = alerts.quiet_start && alerts.quiet_end
+      ? `${alerts.quiet_start}–${alerts.quiet_end}`
+      : t("выключены", "off");
+    return [
+      renderHero(
+        "ok",
+        t("Диагностика", "Diagnostics"),
+        t("Безопасное подмножество настроек, без токенов и секретов.", "A safe subset of settings, without tokens or secrets."),
+        true,
+      ),
+      `<section class="card"><div class="card-head"><h2>${t("Пороги алертов", "Alert thresholds")}</h2></div><div class="kv">
+        ${row("CPU", `${th.cpu_warn}% / ${th.cpu_crit}%`)}
+        ${row("RAM", `${th.mem_warn}% / ${th.mem_crit}%`)}
+        ${row(t("Диск", "Disk"), `${th.disk_warn}% / ${th.disk_crit}%`)}
+        ${row(t("Подписки истекают, дн.", "Subscriptions expire, days"), d.expiring_soon_days)}
+      </div></section>`,
+      `<section class="card"><div class="card-head"><h2>${t("Проверки", "Checks")}</h2></div><div class="kv">
+        ${row("TLS", diagBool(checks.tls))}
+        ${row("TLS hosts", (checks.tls_hosts || []).join(", ") || "—")}
+        ${row("HTTP", String(checks.http_urls || 0))}
+        ${row("DNS", (checks.dns_hosts || []).join(", ") || "—")}
+        ${row(t("Свежесть бэкапа", "Backup freshness"), `${checks.backup_max_age_h} ч`)}
+        ${row("SMART", diagBool(checks.smart))}
+      </div></section>`,
+      `<section class="card"><div class="card-head"><h2>${t("Уведомления", "Notifications")}</h2></div><div class="kv">
+        ${row(t("Тихие часы", "Quiet hours"), quiet)}
+        ${row(t("Эскалация", "Escalation"), Number(alerts.escalate_minutes) > 0 ? `${alerts.escalate_minutes} ${t("мин", "min")}` : t("выключена", "off"))}
+        ${row("Recovery", diagBool(alerts.notify_recovery))}
+        ${row(t("Трафик inbound", "Inbound traffic"), trafficOn ? `${alerts.inbound_traffic_warn_gb} / ${alerts.inbound_traffic_crit_gb} ${t("ГБ", "GB")}` : t("выключен", "off"))}
+        ${row("Heartbeat", diagBool(d.heartbeat))}
+      </div></section>`,
+      `<section class="card"><div class="card-head"><h2>${t("Панель и обновления", "Panel and updates")}</h2></div><div class="kv">
+        ${row(t("Тип панели", "Panel type"), d.panel_type)}
+        ${row("API", diagBool(d.panel_enabled))}
+        ${row("TLS verify", diagBool(d.panel_verify_tls))}
+        ${row(t("Проверка обновлений", "Update check"), `${Math.round(Number(d.update_check_interval || 0) / 3600)} ч`)}
+      </div></section>`,
+    ].join("");
   }
 
   function renderMaintenance() {
@@ -952,8 +1021,16 @@
     const used = Number(item.used_bytes || 0);
     const total = Number(item.total_bytes || 0);
     const percent = total > 0 ? clamp(used / total * 100) : 0;
+    const daysLeft = Number(item.expiry_time_ms) > 0
+      ? Math.ceil((Number(item.expiry_time_ms) - Date.now()) / 86400000)
+      : null;
+    const expiring = daysLeft !== null && daysLeft >= 0 && daysLeft <= 7;
+    const depleted = total > 0 && used >= total;
+    const unlimited = total === 0;
     const search = [displayName(item), item.inbound_remark, item.sub_id].join(" ").toLowerCase();
-    return `<div class="sub-row clickable" data-search="${esc(search)}" data-sub="${index}">
+    return `<div class="sub-row clickable" data-search="${esc(search)}" data-sub="${index}"
+      data-expiring="${expiring ? 1 : 0}" data-depleted="${depleted ? 1 : 0}"
+      data-disabled="${item.enabled ? 0 : 1}" data-unlimited="${unlimited ? 1 : 0}">
       <div class="sub-top">
         <div class="row-main">
           <span class="row-title">${esc(displayName(item))}</span>
@@ -984,10 +1061,18 @@
 
   function applySubsFilter() {
     const query = state.subsQuery.trim().toLowerCase();
+    const filter = state.subsFilter;
     const rows = [...view.querySelectorAll(".sub-row")];
     let visible = 0;
     for (const row of rows) {
-      const match = !query || (row.dataset.search || "").includes(query);
+      const data = row.dataset;
+      const flagMatch =
+        filter === "all" ||
+        (filter === "expiring" && data.expiring === "1") ||
+        (filter === "depleted" && data.depleted === "1") ||
+        (filter === "disabled" && data.disabled === "1") ||
+        (filter === "unlimited" && data.unlimited === "1");
+      const match = flagMatch && (!query || (data.search || "").includes(query));
       row.hidden = !match;
       if (match) visible += 1;
     }
@@ -995,6 +1080,47 @@
     if (count) count.textContent = `${visible} из ${rows.length}`;
     const empty = $("subs-empty");
     if (empty) empty.hidden = visible > 0;
+  }
+
+  function downloadFile(name, text, mime) {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportSubs(format) {
+    const items = state.snapshot ? (state.snapshot.subscriptions || []) : [];
+    if (!items.length) {
+      showToast("Нет подписок для экспорта");
+      return;
+    }
+    if (format === "json") {
+      downloadFile(
+        "stacksentry-subs.json",
+        JSON.stringify(items, null, 2),
+        "application/json",
+      );
+    } else {
+      const header = ["email", "sub_id", "inbound", "enabled", "expiry_time_ms", "used_bytes", "total_bytes", "status"];
+      const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+      const lines = [header.join(",")].concat(items.map((item) => [
+        displayName(item), item.sub_id, item.inbound_remark, item.enabled,
+        item.expiry_time_ms, item.used_bytes, item.total_bytes, subscriptionStatus(item).label,
+      ].map(cell).join(",")));
+      downloadFile(
+        "stacksentry-subs.csv",
+        `\uFEFF${lines.join("\r\n")}`,
+        "text/csv;charset=utf-8",
+      );
+    }
+    haptic("success");
+    showToast("Экспорт готов");
   }
 
   function renderSubs() {
@@ -1010,6 +1136,10 @@
     const options = [
       ["usage", "По расходу"], ["expiry", "По сроку"], ["name", "По имени"],
     ].map(([value, label]) => `<option value="${value}"${state.subsSort === value ? " selected" : ""}>${label}</option>`).join("");
+    const filters = [
+      ["all", "Все"], ["expiring", "Истекают ≤ 7 дн."], ["depleted", "Исчерпаны"],
+      ["disabled", "Отключены"], ["unlimited", "Без лимита"],
+    ].map(([value, label]) => `<option value="${value}"${state.subsFilter === value ? " selected" : ""}>${label}</option>`).join("");
     view.innerHTML = `<section class="card">
       <div class="card-head"><h2>Подписки</h2><span id="subs-count" class="chip">${subscriptions.length} из ${subscriptions.length}</span></div>
       <div class="toolbar">
@@ -1021,9 +1151,17 @@
           <label class="sr-only" for="subs-sort">Сортировка</label>
           <select id="subs-sort">${options}</select>
         </div>
+        <div class="select">
+          <label class="sr-only" for="subs-filter">Фильтр</label>
+          <select id="subs-filter">${filters}</select>
+        </div>
+      </div>
+      <div class="toolbar export-row">
+        <button class="ghost" type="button" data-export-subs="csv">⬇️ CSV</button>
+        <button class="ghost" type="button" data-export-subs="json">⬇️ JSON</button>
       </div>
       <div class="list">${sortedSubs(subscriptions).map((item) => subRow(item, state.snapshot.subscriptions.indexOf(item))).join("")}</div>
-      <p id="subs-empty" class="hint" hidden>Ничего не найдено. Измените запрос.</p>
+      <p id="subs-empty" class="hint" hidden>Ничего не найдено. Измените фильтр или запрос.</p>
     </section>`;
     if (focused) {
       const input = $("subs-search");
@@ -1053,7 +1191,7 @@
     return output;
   }
 
-  function chartCard(rows, key, label, hours) {
+  function chartCard(rows, key, label, hours, format = fmtPercent, toneFn = tone) {
     const values = rows.map((row) => Number(row[key] || 0)).filter(Number.isFinite);
     if (!values.length) return "";
     const bars = downsample(values);
@@ -1062,12 +1200,14 @@
     const maximum = Math.max(...values);
     const sorted = [...values].sort((a, b) => a - b);
     const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
-    const description = `${label}: сейчас ${fmtPercent(current)}, среднее ${fmtPercent(average)}, p95 ${fmtPercent(p95)}, максимум ${fmtPercent(maximum)}`;
+    const percentScale = ["cpu", "mem", "disk", "swap", "inode"].includes(key);
+    const scaleMax = percentScale ? 100 : Math.max(1, ...bars);
+    const description = `${label}: сейчас ${format(current)}, среднее ${format(average)}, p95 ${format(p95)}, максимум ${format(maximum)}`;
     return `<section class="card chart-card">
-      <div class="card-head"><h2>${esc(label)}</h2><span class="chip ${tone(current)}">${fmtPercent(current)}</span></div>
-      <div class="chart" role="img" aria-label="${esc(description)}">${bars.map((value) => `<i style="height:${clamp(value, 2, 100)}%"></i>`).join("")}</div>
+      <div class="card-head"><h2>${esc(label)}</h2><span class="chip ${toneFn(clamp(current))}">${format(current)}</span></div>
+      <div class="chart" role="img" aria-label="${esc(description)}">${bars.map((value) => `<i style="height:${clamp(value / scaleMax * 100, 2, 100)}%"></i>`).join("")}</div>
       <div class="chart-axis"><span>${esc(bucketLabel(rows[0].bucket, hours))}</span><span>${esc(bucketLabel(rows[rows.length - 1].bucket, hours))}</span></div>
-      <div class="chart-stats"><span>сейчас ${fmtPercent(current)}</span><span>сред. ${fmtPercent(average)}</span><span>p95 ${fmtPercent(p95)}</span><span>макс. ${fmtPercent(maximum)}</span></div>
+      <div class="chart-stats"><span>сейчас ${format(current)}</span><span>сред. ${format(average)}</span><span>p95 ${format(p95)}</span><span>макс. ${format(maximum)}</span></div>
     </section>`;
   }
 
@@ -1084,6 +1224,9 @@
       chartCard(rows, "cpu", "CPU", hours),
       chartCard(rows, "mem", "RAM", hours),
       chartCard(rows, "disk", "Диск", hours),
+      chartCard(rows, "swap", "Swap", hours),
+      chartCard(rows, "inode", "Inode", hours),
+      chartCard(rows, "tcp", "TCP-соединения", hours, fmtNumber, () => "ok"),
     ].filter(Boolean).join("");
   }
 
@@ -1188,14 +1331,40 @@
   function openDetail(kind, id) {
     state.detail = { kind, id };
     state.searchOpen = false;
+    haptic("light");
     render(true);
     scrollTopSmooth();
   }
 
   function closeDetail() {
     state.detail = null;
+    haptic("light");
     render(true);
     scrollTopSmooth();
+  }
+
+  function syncBackButton() {
+    if (!tg || !tg.BackButton) return;
+    try {
+      if (state.detail || state.searchOpen) tg.BackButton.show();
+      else tg.BackButton.hide();
+    } catch (_) { /* Telegram API не критичен */ }
+  }
+
+  function syncMainButton() {
+    if (!tg || !tg.MainButton) return;
+    const visible = Boolean(
+      state.snapshot && !state.authPending && !state.detail &&
+      !state.searchOpen && state.active === "maintenance",
+    );
+    try {
+      if (visible) {
+        tg.MainButton.setText(t("Применить срок сессии", "Apply session TTL"));
+        tg.MainButton.show();
+      } else {
+        tg.MainButton.hide();
+      }
+    } catch (_) { /* Telegram API не критичен */ }
   }
 
   function detailBack() {
@@ -1396,6 +1565,8 @@
     if (!state.snapshot) return;
     updateHeader();
     updateViews();
+    syncBackButton();
+    syncMainButton();
     if (state.searchOpen) {
       view.innerHTML = renderSearch();
       applySearchFilter();
@@ -1418,6 +1589,7 @@
     else if (state.active === "traffic") view.innerHTML = renderTraffic();
     else if (state.active === "subs") renderSubs();
     else if (state.active === "maintenance") view.innerHTML = renderMaintenance();
+    else if (state.active === "diag") view.innerHTML = renderDiagnostics();
     else if (state.active === "help") view.innerHTML = renderHelp();
     else if (state.active === "history") {
       view.innerHTML = renderHistoryShell();
@@ -1453,6 +1625,7 @@
     }
     state.active = key;
     state.historyToken += 1;
+    haptic("light");
     syncTabHash();
     renderTabs();
     scrollTopSmooth();
@@ -1614,6 +1787,7 @@
       const build = $("build");
       if (build) build.textContent = state.version ? `v${state.version}` : "";
       state.terminalOrigin = meta.terminal_origin || "";
+      state.diagnostics = meta.diagnostics || null;
       state.tabs = state.terminalOrigin
         ? [...BASE_TABS, ["terminal", "Терминал"]]
         : BASE_TABS.slice();
@@ -1674,6 +1848,22 @@
     if (tg) {
       if (tg.ready) tg.ready();
       if (tg.expand) tg.expand();
+      if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
+      if (tg.BackButton) {
+        tg.BackButton.onClick(() => {
+          if (state.detail) closeDetail();
+          else if (state.searchOpen) {
+            state.searchOpen = false;
+            render(true);
+          }
+        });
+      }
+      if (tg.MainButton) {
+        tg.MainButton.onClick(() => {
+          if (state.active === "maintenance") saveSessionTtl();
+        });
+      }
+      if (tg.onEvent) tg.onEvent("themeChanged", applyTheme);
     }
   } catch (_) { /* Telegram API не критичен */ }
 
@@ -1801,6 +1991,11 @@
       openDetail("sub", Number(sub.dataset.sub));
       return;
     }
+    const exportButton = event.target.closest("[data-export-subs]");
+    if (exportButton) {
+      exportSubs(exportButton.dataset.exportSubs || "csv");
+      return;
+    }
     const nav = event.target.closest("[data-nav]");
     if (nav) {
       switchTab(nav.dataset.nav);
@@ -1852,6 +2047,10 @@
       state.subsSort = event.target.value;
       state.subsQuery = (($("subs-search") || {}).value || "");
       renderSubs();
+    }
+    if (event.target.id === "subs-filter") {
+      state.subsFilter = event.target.value;
+      applySubsFilter();
     }
   });
 

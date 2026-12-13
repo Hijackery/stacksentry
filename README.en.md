@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.4.0**. The project is public:
+Current version: **1.4.1**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -84,7 +84,7 @@ matters to Telegram and stays quiet when everything is fine.
 | **History** | hourly CPU/RAM/disk averages for 24 hours, 7 or 30 days; p95, peaks and sparklines |
 | **Install** | one command, an adaptive wizard for OS/services/panel, unattended mode, self-check |
 | **Universality** | systemd, OpenRC, SysVinit; `apt`/`dnf`/`yum`/`zypper`/`pacman`/`apk`/`xbps`/`emerge`/`eopkg`/`pkg`; Python 3.10+ |
-| **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, history, maintenance, terminal and Help; charts, drill-downs, search, RU/EN language |
+| **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, history, maintenance, diagnostics, terminal and Help; charts, drill-downs, subscription filters and export, search, RU/EN language |
 | **Terminal** | `stacksentry-menu` handles settings, diagnostics, restart, log and update; secrets are masked |
 | **Security** | a dedicated unprivileged user, a narrow sudoers list, confirmations and an audit log for risky actions |
 
