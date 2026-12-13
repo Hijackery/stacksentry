@@ -151,6 +151,11 @@ def test_terminal_tab_origin_and_csp(
     assert meta.json()["terminal_origin"] == "https://term.example.com"
     assert meta.json()["version"]
     assert meta.json()["language"] in {"ru", "en"}
+    diagnostics = meta.json()["diagnostics"]
+    assert diagnostics["thresholds"]["cpu_warn"] > 0
+    assert diagnostics["panel_type"]
+    assert "webapp_secret" not in diagnostics
+    assert "telegram_token" not in str(diagnostics)
     policy = meta.headers["Content-Security-Policy"]
     assert "frame-src 'self' https://term.example.com" in policy
 
@@ -249,6 +254,8 @@ def test_history_reads_bot_analytics_storage(
     response = client.get("/api/history?hours=24")
     assert response.status_code == 200
     assert response.json()
+    assert "inode" in response.json()[0]
+    assert "tcp" in response.json()[0]
 
 
 def test_update_request_creates_spool_and_status(
@@ -495,6 +502,12 @@ def test_mini_app_has_help_tab() -> None:
     assert "data-request-update" in js
     assert "/api/update/status" in js
     assert "update-progress" in js
+    assert "renderDiagnostics" in js
+    assert '["diag", "Диагностика"]' in js
+    assert "data-export-subs" in js
+    assert "syncBackButton" in js
+    assert "HapticFeedback" in js
+    assert "subs-filter" in js
 
 
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:

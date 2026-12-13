@@ -49,6 +49,7 @@ def test_series_groups_by_hour(storage: Storage) -> None:
     rows = storage.get_series(0, limit=10)
     assert len(rows) == 2
     assert rows[-1]["cpu"] == 90.0
+    assert {"swap", "inode", "tcp"} <= set(rows[-1].keys())
 
 
 def test_alert_state_is_created_and_updated(storage: Storage) -> None:

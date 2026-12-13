@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS samples (
     swap REAL NOT NULL,
     disk REAL NOT NULL,
     load1 REAL NOT NULL,
-    tcp INTEGER NOT NULL
+    tcp INTEGER NOT NULL,
+    inode REAL NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);
@@ -192,6 +193,14 @@ class Storage:
                         "ALTER TABLE alert_state ADD COLUMN escalated "
                         "INTEGER NOT NULL DEFAULT 0"
                     )
+            sample_columns = {
+                row["name"] for row in self.conn.execute("PRAGMA table_info(samples)")
+            }
+            if "inode" not in sample_columns:
+                with suppress(sqlite3.OperationalError):
+                    self.conn.execute(
+                        "ALTER TABLE samples ADD COLUMN inode REAL NOT NULL DEFAULT 0"
+                    )
         except sqlite3.DatabaseError as exc:
             self.conn.close()
             raise StorageError(
@@ -226,8 +235,9 @@ class Storage:
     def record_sample(self, metrics: SystemMetrics) -> None:
         with self._lock:
             self.conn.execute(
-                "INSERT OR REPLACE INTO samples (ts, cpu, mem, swap, disk, load1, tcp) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO samples "
+                "(ts, cpu, mem, swap, disk, load1, tcp, inode) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     metrics.collected_at,
                     metrics.cpu_percent,
@@ -236,6 +246,7 @@ class Storage:
                     metrics.disk_percent,
                     metrics.load1,
                     metrics.tcp_connections,
+                    metrics.inode_percent,
                 ),
             )
 
@@ -252,7 +263,8 @@ class Storage:
                 -- и группировка схлопывается в по одному ряду на сэмпл.
                 SELECT CAST(ts AS INTEGER) / 3600 * 3600 AS bucket,
                        AVG(cpu) AS cpu, AVG(mem) AS mem, AVG(disk) AS disk,
-                       MAX(load1) AS load1, COUNT(*) AS samples
+                       AVG(swap) AS swap, AVG(inode) AS inode,
+                       AVG(tcp) AS tcp, MAX(load1) AS load1, COUNT(*) AS samples
                 FROM samples
                 WHERE ts >= ?
                 GROUP BY bucket

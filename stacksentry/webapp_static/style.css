@@ -339,6 +339,7 @@ a { color: var(--link); }
 .usage-card .row-sub { margin-top: 8px; }
 
 .toolbar { display: flex; gap: 8px; align-items: stretch; margin-bottom: 4px; }
+.export-row { justify-content: flex-end; margin: 8px 0 12px; }
 .search { flex: 1; min-width: 0; }
 .search input, .select select {
   width: 100%; min-height: 44px; padding: 0 12px;
