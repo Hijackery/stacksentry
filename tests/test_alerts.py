@@ -346,7 +346,7 @@ def test_disabled_panel_produces_no_panel_findings(
 
 
 def test_inbound_traffic_alert(
-    make_settings: Callable[..., object], storage: object
+    make_settings: Callable[..., Settings], storage: Storage
 ) -> None:
     alerts = engine(
         make_settings,
@@ -363,7 +363,7 @@ def test_inbound_traffic_alert(
 
 
 def test_inbound_traffic_disabled_by_default(
-    make_settings: Callable[..., object], storage: object
+    make_settings: Callable[..., Settings], storage: Storage
 ) -> None:
     alerts = engine(make_settings, storage)
     item = InboundSummary("big", 443, "vless", True, 1, 100 * 1024**3, 0, 0)

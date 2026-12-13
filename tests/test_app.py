@@ -46,7 +46,7 @@ async def test_morning_digest_only_once_after_quiet(bot_app: MonitorBot) -> None
         return True
 
     bot_app._quiet_hours = fake_quiet  # type: ignore[method-assign]
-    bot_app._alert_targets = fake_targets  # type: ignore[method-assign]
+    bot_app._alert_targets = fake_targets  # type: ignore[assignment]
     bot_app._notify = fake_notify  # type: ignore[method-assign]
     bot_app._quiet_active = True
     digest = SimpleNamespace(

@@ -627,7 +627,7 @@ async def test_private_notify_replaces_screen(bot_app: MonitorBot) -> None:
         # Успешное обновление экрана на месте возвращает None, но доставлено.
         return None, True
 
-    bot_app._render_screen = fake_render  # type: ignore[assignment]
+    bot_app._render_screen = fake_render  # type: ignore[method-assign]
 
     assert await bot_app._notify(ADMIN_ID, "алерт")
     assert calls == [(ADMIN_ID, "алерт")]
