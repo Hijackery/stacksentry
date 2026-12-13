@@ -40,7 +40,7 @@ from .app_utils import (
     _safe_edit,
     _split_alerts,
 )
-from .models import Severity
+from .models import MonitorSnapshot, Severity
 from .update_spool import (
     list_requests,
     prune_statuses,
@@ -53,6 +53,19 @@ from .update_spool import (
 from .updates import check_for_update, read_install_info
 
 logger = logging.getLogger(__name__)
+
+#: Повтор недоставленных алертов: 30 с, 60, 120… но не реже раза в час.
+ALERT_RETRY_BASE = 30
+ALERT_RETRY_MAX = 3600
+
+
+def _ping_heartbeat(url: str) -> None:
+    """Dead-man's switch: пока бот жив, он дёргает внешний URL."""
+    from urllib.request import Request, urlopen
+
+    request = Request(url, headers={"User-Agent": "StackSentry-heartbeat"})
+    with urlopen(request, timeout=10) as response:  # noqa: S310 — админ задаёт URL
+        response.read(256)
 
 
 class JobsMixin(BotBase):
@@ -722,15 +735,74 @@ class JobsMixin(BotBase):
                     )
                 await asyncio.to_thread(self.engine.mark_sent, list(keys), at=now)
                 continue
-            retry_at = time.time() + 30
+            # Экспоненциальный backoff: заблокировавший бота чат или неверный
+            # topic не должен долбить Telegram и журнал каждую минуту.
+            attempts = max(int(row["attempts"] or 0) for row in group_rows) + 1
+            delay = min(ALERT_RETRY_BASE * (2 ** (attempts - 1)), ALERT_RETRY_MAX)
+            retry_at = time.time() + delay
             for row in group_rows:
                 await asyncio.to_thread(
                     self.storage.retry_alert,
                     int(row["id"]),
-                    "Telegram не принял сообщение",
+                    f"Telegram не принял сообщение (попытка {attempts})",
                     retry_at,
                 )
-            logger.warning("Алерты не доставлены, outbox повторит отправку")
+            if attempts <= 5 or attempts % 10 == 0:
+                logger.warning(
+                    "Алерты не доставлены (попытка %d), следующий через %.0f с",
+                    attempts,
+                    delay,
+                )
+            else:
+                logger.debug(
+                    "Алерты не доставлены (попытка %d), повтор через %.0f с",
+                    attempts,
+                    delay,
+                )
+
+    async def _maybe_morning_digest(self, snapshot: MonitorSnapshot) -> None:
+        """После тихих часов шлём короткую сводку о состоянии сервера."""
+        quiet = self._quiet_hours()
+        was_quiet = self._quiet_active
+        self._quiet_active = quiet
+        if not (was_quiet and not quiet):
+            return
+        lines = ["🌅 <b>Утренняя сводка</b>"]
+        metrics = snapshot.system
+        if metrics is not None:
+            lines.append(
+                f"CPU {metrics.cpu_percent:.0f}% · RAM {metrics.mem_percent:.0f}% · "
+                f"диск {metrics.disk_percent:.0f}%"
+            )
+        down = [service.name for service in snapshot.services if not service.active]
+        lines.append(
+            "Сервисы: все работают"
+            if not down
+            else "Не работают: " + ", ".join(down[:5])
+        )
+        if not snapshot.panel.disabled:
+            lines.append(
+                "Панель: " + ("доступна" if snapshot.panel.reachable else "недоступна")
+            )
+        if snapshot.warnings:
+            lines.append(f"Предупреждений: {len(snapshot.warnings)}")
+        text = "\n".join(lines)
+        for chat_id, thread_id in await self._alert_targets("warning"):
+            await self._notify(chat_id, text, thread_id=thread_id)
+
+    async def _heartbeat(self) -> None:
+        """Пингует внешний сервис, если бот жив и срез собрался."""
+        url = self.settings.heartbeat_url
+        if not url:
+            return
+        now = time.monotonic()
+        if now - self._last_heartbeat < self.settings.heartbeat_interval:
+            return
+        self._last_heartbeat = now
+        try:
+            await asyncio.to_thread(_ping_heartbeat, url)
+        except Exception as exc:  # noqa: BLE001 — пинг не должен ронять проверку
+            logger.warning("Heartbeat не отправлен: %s", exc)
 
     async def job_check(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -759,6 +831,8 @@ class JobsMixin(BotBase):
                 logger.warning("Не удалось записать метрики в базу: %s", exc)
 
         findings = self.engine.evaluate(snapshot)
+        await self._maybe_morning_digest(snapshot)
+        await self._heartbeat()
         try:
             outbox = await asyncio.to_thread(
                 self.engine.update, findings, unavailable=snapshot.unavailable

@@ -12,8 +12,9 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+from typing import Any
 
 from .hints import panel_token_hint
 from .models import MonitorSnapshot, Severity, SystemMetrics
@@ -31,6 +32,7 @@ class Rule(str, Enum):
     system = "system"
     inode = "inode"
     check = "check"
+    traffic = "traffic"
 
 
 def _is_subscription_warning(text: str) -> bool:
@@ -55,6 +57,8 @@ class Finding:
     detail: str
     key: str = ""
     resolve: str = ""
+    #: Находка поднята с warning до critical по таймеру, а не по порогу.
+    escalated: bool = False
 
     @property
     def state_key(self) -> str:
@@ -72,6 +76,7 @@ class AlertEngine:
         findings = list(self._metrics(snapshot.system))
         findings.extend(self._services(snapshot))
         findings.extend(self._panel(snapshot))
+        findings.extend(self._traffic(snapshot))
         findings.extend(self._checks(snapshot))
         if "services" in snapshot.unavailable:
             findings.append(
@@ -152,6 +157,29 @@ class AlertEngine:
                     f"текущее заполнение {metrics.disk_percent:.1f}%",
                     key="disk:forecast",
                     resolve="Освободите место или увеличьте диск",
+                )
+            )
+        return findings
+
+    def _traffic(self, snapshot: MonitorSnapshot) -> list[Finding]:
+        warn = self.settings.inbound_traffic_warn_gb
+        if warn <= 0:
+            return []
+        crit = self.settings.inbound_traffic_crit_gb or warn * 2
+        findings: list[Finding] = []
+        for inbound in snapshot.inbounds:
+            used_gb = inbound.used_bytes / 1024**3
+            if used_gb < warn:
+                continue
+            severity = Severity.critical if used_gb >= crit else Severity.warning
+            findings.append(
+                Finding(
+                    Rule.traffic,
+                    severity,
+                    f"Трафик inbound «{inbound.remark}»: {used_gb:.1f} ГБ",
+                    f"порог warn {warn} ГБ, crit {crit} ГБ",
+                    key=f"traffic:{inbound.remark}:{inbound.port}",
+                    resolve="Проверьте клиента и лимит inbound'а",
                 )
             )
         return findings
@@ -329,6 +357,8 @@ class AlertEngine:
             # Источник не опрошен — это не «восстановлено»: состояние держим.
             if finding is None and _source_of(key) in unavailable:
                 continue
+            if finding is not None:
+                finding = self._maybe_escalate(finding, previous, now)
             new_state = finding.severity if finding else Severity.ok
 
             if new_state is old_state:
@@ -367,8 +397,15 @@ class AlertEngine:
                 )
                 continue
             self.storage.clear_alert_candidate(key)
-            self.storage.set_alert_state(key, new_state.value, changed_at=now)
+            self.storage.set_alert_state(
+                key,
+                new_state.value,
+                changed_at=now,
+                escalated=bool(finding and finding.escalated),
+            )
             if new_state is Severity.ok:
+                if not self.settings.alert_notify_recovery:
+                    continue
                 outbox.append(
                     Finding(
                         Rule(key.split(":")[0]) if _is_rule(key) else Rule.panel,
@@ -387,6 +424,47 @@ class AlertEngine:
         now = at if at is not None else time.time()
         for key in keys:
             self.storage.mark_alert_sent(key, notified_at=now)
+
+    def _maybe_escalate(
+        self,
+        finding: Finding,
+        previous: Any,
+        now: float,
+    ) -> Finding:
+        """Держащееся предупреждение поднимаем до critical по таймеру.
+
+        Так «панель отвечает с ошибкой» или «диск почти полон» не висят
+        сутками в warning. Эскалация запоминается в состоянии правила, чтобы
+        следующий замер не откатил её обратно в warning.
+        """
+        if self.settings.alert_escalate_minutes <= 0 or previous is None:
+            return finding
+        try:
+            old_state = str(previous["state"])
+            escalated = bool(int(previous["escalated"] or 0))
+            changed_at = _as_float(previous["changed_at"])
+        except (KeyError, TypeError, IndexError):
+            return finding
+        if (
+            finding.severity is Severity.warning
+            and old_state == "critical"
+            and escalated
+        ):
+            return replace(finding, severity=Severity.critical, escalated=True)
+        if finding.severity is not Severity.warning or old_state != "warning":
+            return finding
+        held = now - changed_at
+        if held < self.settings.alert_escalate_minutes * 60:
+            return finding
+        return replace(
+            finding,
+            severity=Severity.critical,
+            escalated=True,
+            detail=(
+                f"{finding.detail}\n⚠️ warning держится {held / 60:.0f} мин — "
+                "эскалация до critical"
+            ),
+        )
 
     def _stored_severity(self, rule: Rule) -> Severity:
         previous = self.storage.get_alert_state(rule.value)
@@ -408,6 +486,8 @@ def _source_of(key: str) -> str:
         return "checks"
     if key.startswith("subs") or key.startswith("subscription"):
         return "subs"
+    if key.startswith("traffic:"):
+        return "panel"
     return "metrics"
 
 

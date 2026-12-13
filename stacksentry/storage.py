@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS alert_state (
     key TEXT PRIMARY KEY,
     state TEXT NOT NULL,
     changed_at REAL NOT NULL,
-    notified_at REAL
+    notified_at REAL,
+    escalated INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS alert_mutes (
@@ -181,6 +182,16 @@ class Storage:
                         "ALTER TABLE pending_jobs ADD COLUMN message_id "
                         "INTEGER NOT NULL DEFAULT 0"
                     )
+            alert_columns = {
+                row["name"]
+                for row in self.conn.execute("PRAGMA table_info(alert_state)")
+            }
+            if "escalated" not in alert_columns:
+                with suppress(sqlite3.OperationalError):
+                    self.conn.execute(
+                        "ALTER TABLE alert_state ADD COLUMN escalated "
+                        "INTEGER NOT NULL DEFAULT 0"
+                    )
         except sqlite3.DatabaseError as exc:
             self.conn.close()
             raise StorageError(
@@ -302,6 +313,7 @@ class Storage:
         state: str,
         *,
         changed_at: float | None = None,
+        escalated: bool = False,
     ) -> None:
         """Записывает новое состояние правила и сбрасывает отметку «отправлено».
 
@@ -312,14 +324,15 @@ class Storage:
         with self._lock:
             self.conn.execute(
                 """
-                INSERT INTO alert_state (key, state, changed_at, notified_at)
-                VALUES (?, ?, ?, NULL)
+                INSERT INTO alert_state (key, state, changed_at, notified_at, escalated)
+                VALUES (?, ?, ?, NULL, ?)
                 ON CONFLICT(key) DO UPDATE SET
                     state = excluded.state,
                     changed_at = excluded.changed_at,
-                    notified_at = NULL
+                    notified_at = NULL,
+                    escalated = excluded.escalated
                 """,
-                (key, state, now),
+                (key, state, now, 1 if escalated else 0),
             )
 
     def mark_alert_sent(self, key: str, *, notified_at: float | None = None) -> None:

@@ -1,5 +1,6 @@
 .env
 .venv/
+.opencode/
 state.db*
 logs/
 __pycache__/

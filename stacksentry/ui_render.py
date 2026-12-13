@@ -490,10 +490,37 @@ def _stamp(value: object, fmt: str) -> str:
     return moment.strftime(fmt)
 
 
+_SPARK_LEVELS = "▁▂▃▄▅▆▇█"
+
+
+def _as_number(value: object) -> float:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _sparkline(values: list[float]) -> str:
+    """Компактный Unicode-график без картинок и внешних зависимостей."""
+    if not values:
+        return ""
+    low, high = min(values), max(values)
+    if high <= low:
+        return _SPARK_LEVELS[0] * len(values)
+    span = high - low
+    return "".join(
+        _SPARK_LEVELS[min(7, int((value - low) / span * 7))] for value in values
+    )
+
+
 def render_history(rows: list[sqlite3.Row], *, title: str) -> str:
     if not rows:
         return f"{title}\nПока нет накопленных измерений."
     lines = [f"📈 <b>{esc(title)}</b>", "почасовое среднее (UTC) · CPU / RAM / диск"]
+    cpu = _sparkline([_as_number(row["cpu"]) for row in rows])
+    mem = _sparkline([_as_number(row["mem"]) for row in rows])
+    disk = _sparkline([_as_number(row["disk"]) for row in rows])
+    lines += [f"CPU  {cpu}", f"RAM  {mem}", f"Disk {disk}", ""]
     for row in rows:
         stamp = _stamp(row["bucket"], "%d.%m %H:00")
         lines.append(

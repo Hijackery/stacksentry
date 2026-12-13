@@ -504,6 +504,11 @@ def create_app(
             auth = request.headers.get("authorization", "")
             if not hmac.compare_digest(auth, f"Bearer {token}"):
                 raise HTTPException(status_code=401, detail="нужен токен метрик")
+        else:
+            # Без токена /metrics открыт только локальному Prometheus.
+            client = request.client.host if request.client else ""
+            if client not in {"127.0.0.1", "::1", "testclient", ""}:
+                raise HTTPException(status_code=401, detail="нужен токен метрик")
         samples = await asyncio.to_thread(analytics.count_samples)
         pending = await asyncio.to_thread(analytics.count_pending_alerts)
         body = (

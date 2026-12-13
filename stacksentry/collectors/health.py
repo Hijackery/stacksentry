@@ -34,6 +34,9 @@ class HealthCollector:
             tasks.append(asyncio.create_task(self._failed_units()))
         if self.settings.check_tls and self.settings.panel_url:
             tasks.append(asyncio.create_task(self._tls()))
+        if self.settings.check_tls:
+            for spec in self.settings.check_tls_hosts:
+                tasks.append(asyncio.create_task(self._tls_host(spec)))
         if self.settings.check_backup_path:
             tasks.append(asyncio.create_task(self._backup()))
         for index, url in enumerate(self.settings.check_http_urls):
@@ -125,6 +128,49 @@ class HealthCollector:
             "check:tls",
             severity,
             f"TLS-сертификат панели истекает через {days:.0f} дн.",
+            f"{host}:{port}",
+            "Обновите сертификат или проверьте автопродление",
+        )
+
+    async def _tls_host(self, spec: str) -> HealthCheck | None:
+        host, _, port_text = spec.partition(":")
+        if not host:
+            return None
+        port = int(port_text) if port_text.isdigit() else 443
+
+        def run() -> float | None:
+            context = ssl.create_default_context()
+            try:
+                with (
+                    socket.create_connection((host, port), timeout=5) as raw,
+                    context.wrap_socket(raw, server_hostname=host) as tls,
+                ):
+                    cert = tls.getpeercert()
+            except (OSError, ssl.SSLError, ValueError):
+                return None
+            if not cert:
+                return None
+            expires = cert.get("notAfter")
+            if not isinstance(expires, str):
+                return None
+            try:
+                return (ssl.cert_time_to_seconds(expires) - time.time()) / 86400
+            except (TypeError, ValueError):
+                return None
+
+        days = await asyncio.to_thread(run)
+        if days is None:
+            return None
+        if days <= _TLS_CRIT_DAYS:
+            severity = Severity.critical
+        elif days <= _TLS_WARN_DAYS:
+            severity = Severity.warning
+        else:
+            return None
+        return HealthCheck(
+            f"check:tls:{host}:{port}",
+            severity,
+            f"TLS-сертификат {host} истекает через {days:.0f} дн.",
             f"{host}:{port}",
             "Обновите сертификат или проверьте автопродление",
         )

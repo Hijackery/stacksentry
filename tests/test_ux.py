@@ -620,14 +620,33 @@ async def test_private_notify_replaces_screen(bot_app: MonitorBot) -> None:
     """Алерт в личном чате обновляет меню, а не добавляет сообщение."""
     calls: list[tuple[int, str]] = []
 
-    async def fake_show(chat_id: int, text: str, **_kwargs: object) -> object:
+    async def fake_render(
+        chat_id: int, text: str, **_kwargs: object
+    ) -> tuple[None, bool]:
         calls.append((chat_id, text))
-        return SimpleNamespace(message_id=1)
+        # Успешное обновление экрана на месте возвращает None, но доставлено.
+        return None, True
 
-    bot_app._show_screen = fake_show  # type: ignore[assignment]
+    bot_app._render_screen = fake_render  # type: ignore[assignment]
 
     assert await bot_app._notify(ADMIN_ID, "алерт")
     assert calls == [(ADMIN_ID, "алерт")]
+
+
+async def test_render_screen_reports_edit_as_delivered(
+    bot_app: MonitorBot,
+) -> None:
+    """Обновление существующего экрана — это успешная доставка."""
+    bot = AsyncMock()
+    bot.edit_message_text.return_value = SimpleNamespace(message_id=50)
+    bot_app.app.bot = bot
+    bot_app._last_screen[7] = 50
+
+    message, delivered = await bot_app._render_screen(7, "алерт")
+
+    assert message is None
+    assert delivered is True
+    assert bot.send_message.await_count == 0
 
 
 async def test_log_search_filters_lines(

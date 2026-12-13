@@ -343,6 +343,30 @@ async def test_health_checks_failed_units_and_stale_backup(
     assert "check:backup" in keys
 
 
+async def test_tls_hosts_unreachable_are_skipped(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = make_settings(
+        check_failed_units=False,
+        check_tls=True,
+        check_tls_hosts=("example.com:443",),
+        panel_url="",
+        check_backup_path="",
+        check_http_urls=(),
+        check_dns_hosts=(),
+        check_smart=False,
+    )
+
+    def boom(*_args: object, **_kwargs: object) -> object:
+        raise OSError("boom")
+
+    monkeypatch.setattr(
+        "stacksentry.collectors.health.socket.create_connection", boom
+    )
+    checks = await HealthCollector(settings).collect()
+    assert checks == []
+
+
 async def test_monitor_only_panel_health(
     make_settings: Callable[..., Settings],
 ) -> None:

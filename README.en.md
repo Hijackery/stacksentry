@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.3.0**. The project is public:
+Current version: **1.4.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -78,10 +78,10 @@ matters to Telegram and stays quiet when everything is fine.
 |---|---|
 | **Monitoring** | CPU, RAM, swap, disk, network, load; services; panel and core; panel/VPN inventory; users, subscriptions and traffic |
 | **Panels** | API for 3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline; others detected as service/port/process |
-| **Alerts** | hysteresis and cooldown, false-positive learning, 10/30/60/180 minute snooze; restart and log buttons right on the alert |
+| **Alerts** | hysteresis and cooldown, false-positive learning, 10/30/60/180 minute snooze, warning→critical escalation, inbound traffic and TLS certificate checks; restart and log buttons right on the alert |
 | **Actions** | service and panel core restart, package updates, OS release upgrade (APT), reboot, allow-listed commands |
 | **Updates** | `main` check and an “Update StackSentry” button with confirmation and 2FA; no GitHub Releases or tags |
-| **History** | hourly CPU/RAM/disk averages for 24 hours, 7 or 30 days; p95 and peaks |
+| **History** | hourly CPU/RAM/disk averages for 24 hours, 7 or 30 days; p95, peaks and sparklines |
 | **Install** | one command, an adaptive wizard for OS/services/panel, unattended mode, self-check |
 | **Universality** | systemd, OpenRC, SysVinit; `apt`/`dnf`/`yum`/`zypper`/`pacman`/`apk`/`xbps`/`emerge`/`eopkg`/`pkg`; Python 3.10+ |
 | **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, history, maintenance, terminal and Help; charts, drill-downs, search, RU/EN language |
@@ -619,6 +619,7 @@ over the file.
 | `CHECK_FAILED_UNITS` | `1`: check failed systemd units |
 | `CHECK_FAILED_UNITS_IGNORE` | noisy units, comma-separated; `none` shows all |
 | `CHECK_TLS` | `1`: check the panel TLS certificate expiry |
+| `CHECK_TLS_HOSTS` | extra `host:port` entries to check TLS expiry |
 | `CHECK_BACKUP_PATH` | backup file or directory to check |
 | `CHECK_BACKUP_MAX_AGE_H` | maximum backup age, hours |
 | `CHECK_HTTP_URLS` | external HTTP URLs, comma-separated |
@@ -635,6 +636,12 @@ over the file.
 | `ALERT_WARNING_TOPIC_ID` | topic in the warning chat |
 | `ALERT_QUIET_START` | quiet hours start, `HH:MM` |
 | `ALERT_QUIET_END` | quiet hours end, `HH:MM` |
+| `ALERT_NOTIFY_RECOVERY` | `1`: send a “recovered” message when back to normal |
+| `ALERT_ESCALATE_MINUTES` | escalate a persisting warning to critical after N minutes (`0` = off) |
+| `HEARTBEAT_URL` | dead-man's switch: GET-ping this URL while the bot is alive |
+| `HEARTBEAT_INTERVAL` | heartbeat period, seconds (minimum 30) |
+| `INBOUND_TRAFFIC_WARN_GB` | absolute inbound traffic warning threshold, GB (`0` = off) |
+| `INBOUND_TRAFFIC_CRIT_GB` | absolute inbound traffic critical threshold, GB |
 | `EXPIRING_SOON_DAYS` | days before expiry when a subscription is “soon” |
 | `CHECK_INTERVAL` | background check period, seconds (minimum 15) |
 | `UPDATE_NOTIFY` | `1`: notify admins about a new StackSentry commit in main |

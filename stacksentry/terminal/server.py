@@ -47,6 +47,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 MAX_AUTH_BODY = 64 * 1024
+#: Один кадр терминала — это нажатия/вставка, а не файл. Ограничиваем, чтобы
+#: клиент не мог заставить сервер держать в памяти гигабайты.
+MAX_FRAME = 64 * 1024
 
 
 class SessionRequest(BaseModel):
@@ -182,6 +185,9 @@ async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> N
 
     async def receive() -> None:
         async for message in ws.iter_text():
+            if len(message) > MAX_FRAME:
+                logger.warning("terminal: кадр %d байт отклонён", len(message))
+                return
             if message.startswith("{"):
                 try:
                     payload = json.loads(message)
@@ -271,7 +277,16 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         return response
 
     @app.get("/api/health")
-    async def health() -> dict[str, Any]:
+    async def health(request: Request) -> dict[str, Any]:
+        # Фронтенду нужны root/setup, но посторонним эти данные не отдаём:
+        # иначе сервис превращается в разведку конфигурации.
+        client = request.client.host if request.client else ""
+        origin = request.headers.get("origin", "")
+        trusted = client in {"127.0.0.1", "::1", "testclient"} or bool(
+            origin and _origin_allowed(origin, settings)
+        )
+        if not trusted:
+            return {"ok": True}
         return {
             "ok": True,
             "root": settings.allow_root,

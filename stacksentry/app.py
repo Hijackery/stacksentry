@@ -127,6 +127,8 @@ class MonitorBot(CommandMixin, JobsMixin):
         self.platform = platform_info()
         self._snapshot: MonitorSnapshot | None = None
         self._snapshot_at: float = 0.0
+        self._last_heartbeat: float = 0.0
+        self._quiet_active: bool = False
         self._snapshot_lock = asyncio.Lock()
         #: Последнее обращение к «тяжёлым» командам (журнал через sudo).
         #: Троттлинг по «ведрам»: {"journal": {user_id: время}, "refresh": {...}}
@@ -396,7 +398,11 @@ class MonitorBot(CommandMixin, JobsMixin):
             and thread_id is None
             and len(chunks) == 1
         ):
-            return bool(await self._show_screen(chat_id, text, markup=markup))
+            # Экран может обновиться на месте — тогда _show_screen вернёт None,
+            # хотя сообщение доставлено. Берём из _render_screen флаг доставки,
+            # иначе outbox считает алерт недоставленным и повторяет его вечно.
+            _, delivered = await self._render_screen(chat_id, text, markup=markup)
+            return delivered
         delivered = True
         for chunk in chunks:
             try:

@@ -343,3 +343,29 @@ def test_disabled_panel_produces_no_panel_findings(
     findings = alerts.evaluate(snapshot(system=metrics(10.0), panel_health=disabled))
     assert not any(finding.rule is Rule.panel for finding in findings)
     assert not any("восстановлено" in finding.title for finding in findings)
+
+
+def test_inbound_traffic_alert(
+    make_settings: Callable[..., object], storage: object
+) -> None:
+    alerts = engine(
+        make_settings,
+        storage,
+        inbound_traffic_warn_gb=10,
+        inbound_traffic_crit_gb=20,
+    )
+    item = InboundSummary("vless", 443, "vless", True, 1, 6 * 1024**3, 6 * 1024**3, 0)
+    findings = alerts.evaluate(snapshot(inbounds=[item]))
+    traffic = [f for f in findings if f.state_key.startswith("traffic:")]
+    assert len(traffic) == 1
+    assert traffic[0].severity is Severity.warning
+    assert traffic[0].state_key == "traffic:vless:443"
+
+
+def test_inbound_traffic_disabled_by_default(
+    make_settings: Callable[..., object], storage: object
+) -> None:
+    alerts = engine(make_settings, storage)
+    item = InboundSummary("big", 443, "vless", True, 1, 100 * 1024**3, 0, 0)
+    findings = alerts.evaluate(snapshot(inbounds=[item]))
+    assert not any(f.state_key.startswith("traffic:") for f in findings)

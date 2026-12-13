@@ -457,8 +457,34 @@ class CommandMixin(BotBase):
         force_new: bool = False,
     ) -> Message | None:
         """Показывает экран в том же сообщении, не создавая новое окно."""
+        message, _ = await self._render_screen(
+            chat_id,
+            text,
+            markup=markup,
+            reply_to=reply_to,
+            bot=bot,
+            force_new=force_new,
+        )
+        return message
+
+    async def _render_screen(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        markup: InlineKeyboardMarkup | None = None,
+        reply_to: Message | None = None,
+        bot: Any = None,
+        force_new: bool = False,
+    ) -> tuple[Message | None, bool]:
+        """Отрисовывает экран и сообщает, доставлен ли он.
+
+        ``_show_screen`` возвращает ``None`` и когда экран обновлён на месте,
+        и когда отправка не удалась. Для очереди алертов важно различать эти
+        случаи, поэтому общий код отдаёт ещё и флаг доставки.
+        """
         if not chat_id:
-            return None
+            return None, False
         lock = self._screen_lock(chat_id)
         try:
             await asyncio.wait_for(lock.acquire(), timeout=5)
@@ -483,7 +509,7 @@ class CommandMixin(BotBase):
                     chat_id, previous, text, markup=markup, bot=target
                 )
             ):
-                return None
+                return None, True
             if locked and previous:
                 with suppress(TelegramError, asyncio.TimeoutError):
                     await asyncio.wait_for(
@@ -509,13 +535,13 @@ class CommandMixin(BotBase):
                 )
             except (TelegramError, asyncio.TimeoutError) as exc:
                 logger.warning("Не удалось отправить экран: %s", exc)
-                return None
+                return None, False
             if sent is None:
-                return None
+                return None, False
             mid = getattr(sent, "message_id", None)
             if isinstance(mid, int):
                 await self._remember_screen(chat_id, mid)
-            return cast(Message | None, sent)
+            return cast(Message | None, sent), True
         finally:
             if locked:
                 lock.release()

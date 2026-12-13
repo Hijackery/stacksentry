@@ -197,6 +197,10 @@ class Settings:
     update_notify: bool = True
     update_check_interval: int = 21600
 
+    #: Dead-man's switch: GET-пинг внешнего сервиса, пока бот жив.
+    heartbeat_url: str = ""
+    heartbeat_interval: int = 300
+
     #: Маршрутизация по severity. Пусто: ALERT_CHAT_ID или все админы.
     alert_critical_chat_id: int | None = None
     alert_critical_topic_id: int | None = None
@@ -205,6 +209,10 @@ class Settings:
     #: Тихие часы HH:MM, например 23:00 и 08:00. Критические алерты идут всегда.
     alert_quiet_start: str = ""
     alert_quiet_end: str = ""
+    #: Слать ли уведомление «восстановлено» при возврате в норму.
+    alert_notify_recovery: bool = True
+    #: Через сколько минут держащееся warning эскалировать до critical (0 = выкл).
+    alert_escalate_minutes: int = 0
 
     #: Дополнительные проверки инфраструктуры.
     inode_warn: float = 85.0
@@ -212,11 +220,15 @@ class Settings:
     check_failed_units: bool = True
     check_failed_units_ignore: tuple[str, ...] = ("motd-news.service",)
     check_tls: bool = True
+    check_tls_hosts: tuple[str, ...] = ()
     check_backup_path: str = ""
     check_backup_max_age_h: int = 36
     check_http_urls: tuple[str, ...] = ()
     check_dns_hosts: tuple[str, ...] = ()
     check_smart: bool = False
+    #: Абсолютный израсходованный трафик inbound'а, ГБ. 0 = выключено.
+    inbound_traffic_warn_gb: int = 0
+    inbound_traffic_crit_gb: int = 0
 
     extra: dict[str, str] = field(default_factory=dict, repr=False)
 
@@ -346,22 +358,29 @@ def _build_settings() -> Settings:
         webapp_metrics_token=env_str("WEBAPP_METRICS_TOKEN").strip(),
         update_notify=env_bool("UPDATE_NOTIFY", True),
         update_check_interval=env_int("UPDATE_CHECK_INTERVAL", 21600, minimum=3600),
+        heartbeat_url=env_str("HEARTBEAT_URL").strip(),
+        heartbeat_interval=env_int("HEARTBEAT_INTERVAL", 300, minimum=30),
         alert_critical_chat_id=env_int("ALERT_CRITICAL_CHAT_ID", 0) or None,
         alert_critical_topic_id=env_int("ALERT_CRITICAL_TOPIC_ID", 0) or None,
         alert_warning_chat_id=env_int("ALERT_WARNING_CHAT_ID", 0) or None,
         alert_warning_topic_id=env_int("ALERT_WARNING_TOPIC_ID", 0) or None,
         alert_quiet_start=env_str("ALERT_QUIET_START").strip(),
         alert_quiet_end=env_str("ALERT_QUIET_END").strip(),
+        alert_notify_recovery=env_bool("ALERT_NOTIFY_RECOVERY", True),
+        alert_escalate_minutes=env_int("ALERT_ESCALATE_MINUTES", 0, minimum=0),
         inode_warn=env_float("INODE_WARN", 85.0),
         inode_crit=env_float("INODE_CRIT", 95.0),
         check_failed_units=env_bool("CHECK_FAILED_UNITS", True),
         check_failed_units_ignore=_failed_units_ignore(),
         check_tls=env_bool("CHECK_TLS", True),
+        check_tls_hosts=tuple(env_str_list("CHECK_TLS_HOSTS")),
         check_backup_path=env_str("CHECK_BACKUP_PATH").strip(),
         check_backup_max_age_h=env_int("CHECK_BACKUP_MAX_AGE_H", 36, minimum=1),
         check_http_urls=tuple(env_str_list("CHECK_HTTP_URLS")),
         check_dns_hosts=tuple(env_str_list("CHECK_DNS_HOSTS")),
         check_smart=env_bool("CHECK_SMART", False),
+        inbound_traffic_warn_gb=env_int("INBOUND_TRAFFIC_WARN_GB", 0, minimum=0),
+        inbound_traffic_crit_gb=env_int("INBOUND_TRAFFIC_CRIT_GB", 0, minimum=0),
     )
 
     problems = _validate(settings)
@@ -613,6 +632,12 @@ def _validate(settings: Settings) -> list[str]:
             problems.append(
                 f"CHECK_HTTP_URLS: {url!r} должен начинаться с http:// или https://"
             )
+    if settings.heartbeat_url and not settings.heartbeat_url.startswith(
+        ("http://", "https://")
+    ):
+        problems.append(
+            "HEARTBEAT_URL: должен начинаться с http:// или https://"
+        )
     for name, value in (
         ("ALERT_QUIET_START", settings.alert_quiet_start),
         ("ALERT_QUIET_END", settings.alert_quiet_end),

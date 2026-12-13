@@ -34,6 +34,8 @@ class BotBase:
     _log_searches: dict[int, str]
     _snapshot: MonitorSnapshot | None
     _snapshot_at: float
+    _last_heartbeat: float
+    _quiet_active: bool
 
     def __getattr__(self, name: str) -> Any:
         raise AttributeError(name)

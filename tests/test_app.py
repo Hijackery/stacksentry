@@ -32,6 +32,37 @@ ADMIN_ID = 42
 GUEST_ID = 999
 
 
+async def test_morning_digest_only_once_after_quiet(bot_app: MonitorBot) -> None:
+    sent: list[str] = []
+
+    def fake_quiet() -> bool:
+        return False
+
+    async def fake_targets(_severity: str = "") -> list[tuple[int, int | None]]:
+        return [(ADMIN_ID, None)]
+
+    async def fake_notify(chat_id: int, text: str, **_kwargs: object) -> bool:
+        sent.append(text)
+        return True
+
+    bot_app._quiet_hours = fake_quiet  # type: ignore[method-assign]
+    bot_app._alert_targets = fake_targets  # type: ignore[method-assign]
+    bot_app._notify = fake_notify  # type: ignore[method-assign]
+    bot_app._quiet_active = True
+    digest = SimpleNamespace(
+        system=None,
+        services=[],
+        panel=SimpleNamespace(disabled=True, reachable=False),
+        warnings=[],
+    )
+
+    await bot_app._maybe_morning_digest(digest)  # type: ignore[arg-type]
+    assert sent and sent[0].startswith("🌅")
+
+    await bot_app._maybe_morning_digest(digest)  # type: ignore[arg-type]
+    assert len(sent) == 1
+
+
 @pytest.fixture
 async def bot_app(make_settings: Callable[..., Settings]) -> AsyncIterator[MonitorBot]:
     instance = MonitorBot(make_settings(admin_ids=(ADMIN_ID,)))
