@@ -49,6 +49,9 @@ sudo visudo -cf install/stacksentry-sudoers
   `stacksentry/__init__.py` отражает заметные изменения; порядок обновления и
   откат описаны в [docs/RELEASING.md](docs/RELEASING.md).
 - В описании PR: что изменилось и **как проверено** (команды + результат).
+- Автоматический PR: `make ship m="сообщение"` — гоняет `make check`, создаёт
+  ветку, коммит, PR и включает auto-merge (squash) после зелёного CI.
+  `main` защищён: прямой push запрещён, включая администраторов.
 - Не коммитьте `.env`, токены, `state.db`, логи. Проверьте `git diff --cached`.
 
 ## Что особенно приветствуется

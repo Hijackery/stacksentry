@@ -5,7 +5,7 @@ RUFF ?= .venv/bin/ruff
 MYPY ?= $(PYTHON) -m mypy
 PYTEST ?= $(PYTHON) -m pytest
 
-.PHONY: help venv install-dev format lint format-check typecheck test shellcheck sudoers check clean
+.PHONY: help venv install-dev format lint format-check typecheck test shellcheck sudoers check ship clean
 
 help:
 	@printf '%s\n' \
@@ -18,7 +18,8 @@ help:
 	  'make test         — pytest' \
 	  'make shellcheck   — bash -n + shellcheck скриптов' \
 	  'make sudoers      — проверить install/stacksentry-sudoers' \
-	  'make check        — всё вышеперечисленное'
+	  'make check        — всё вышеперечисленное' \
+	  'make ship m="..." — проверки, PR и auto-merge в main'
 
 venv:
 	python3 -m venv .venv
@@ -50,6 +51,11 @@ sudoers:
 	sudo visudo -cf install/stacksentry-sudoers
 
 check: format-check lint typecheck test shellcheck sudoers
+
+ship:
+	@test -n "$(m)" || (printf 'usage: make ship m="сообщение"\n' >&2; exit 1)
+	$(MAKE) check
+	scripts/ship.sh "$(m)"
 
 clean:
 	rm -rf .pytest_cache .ruff_cache .mypy_cache
