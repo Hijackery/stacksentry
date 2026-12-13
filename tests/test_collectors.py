@@ -360,9 +360,7 @@ async def test_tls_hosts_unreachable_are_skipped(
     def boom(*_args: object, **_kwargs: object) -> object:
         raise OSError("boom")
 
-    monkeypatch.setattr(
-        "stacksentry.collectors.health.socket.create_connection", boom
-    )
+    monkeypatch.setattr("stacksentry.collectors.health.socket.create_connection", boom)
     checks = await HealthCollector(settings).collect()
     assert checks == []
 

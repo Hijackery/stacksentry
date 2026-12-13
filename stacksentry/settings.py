@@ -635,9 +635,7 @@ def _validate(settings: Settings) -> list[str]:
     if settings.heartbeat_url and not settings.heartbeat_url.startswith(
         ("http://", "https://")
     ):
-        problems.append(
-            "HEARTBEAT_URL: должен начинаться с http:// или https://"
-        )
+        problems.append("HEARTBEAT_URL: должен начинаться с http:// или https://")
     for name, value in (
         ("ALERT_QUIET_START", settings.alert_quiet_start),
         ("ALERT_QUIET_END", settings.alert_quiet_end),
