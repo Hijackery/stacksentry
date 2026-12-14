@@ -34,6 +34,9 @@ from .storage import Storage
 from .terminal.auth import RateLimiter, validate_init_data
 from .totp import ReplayGuard, normalize_totp, verify_totp
 from .update_spool import (
+    cancel_request,
+    list_requests,
+    list_statuses,
     read_json,
     read_status,
     request_path,
@@ -288,6 +291,10 @@ class SessionTtl(BaseModel):
     ttl: int
 
 
+class UpdateCancelRequest(BaseModel):
+    id: str = Field(default="", max_length=64)
+
+
 def create_app(
     config: WebAppConfig,
     *,
@@ -316,6 +323,7 @@ def create_app(
     preauth_limiter = RateLimiter(limit=20, window=60.0)
     audit_limiter = RateLimiter(limit=30, window=60.0)
     alerts_limiter = RateLimiter(limit=30, window=60.0)
+    update_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -703,6 +711,146 @@ def create_app(
             "stage": "Статус не найден",
             "detail": "Запрос устарел или уже завершён.",
         }
+
+    @app.get("/api/update/requests")
+    async def update_requests(
+        request: Request,
+        limit: int = 20,
+        user_id: int = Depends(current_user),
+    ) -> list[dict[str, Any]]:
+        """Последние запросы обновления; только чтение и без секретов."""
+        client = request.client.host if request.client else "unknown"
+        if not update_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        limit = max(1, min(limit, 100))
+        spool = config.settings.update_spool_dir
+
+        def gather() -> list[dict[str, Any]]:
+            def as_float(value: Any) -> float:
+                try:
+                    return float(value or 0.0)
+                except (TypeError, ValueError):
+                    return 0.0
+
+            requests = {
+                str(payload.get("id", "")): (path, payload)
+                for path, payload in list_requests(spool, max_age=7 * 86400)
+                if valid_id(str(payload.get("id", "")))
+            }
+            statuses = {
+                str(payload.get("id", "")): payload
+                for _path, payload in list_statuses(spool, max_age=7 * 86400)
+                if valid_id(str(payload.get("id", "")))
+            }
+            entries: list[dict[str, Any]] = []
+            for request_id in set(requests) | set(statuses):
+                req_path, req = requests.get(request_id, (None, {}))
+                status = statuses.get(request_id, {})
+                state = str(status.get("state") or "queued")
+                try:
+                    progress = int(status.get("progress") or 5)
+                except (TypeError, ValueError):
+                    progress = 5
+                created = as_float(req.get("created_at"))
+                updated = as_float(status.get("updated_at"))
+                if not created and req_path is not None:
+                    try:
+                        created = req_path.stat().st_mtime
+                    except OSError:
+                        created = 0.0
+                if not updated:
+                    updated = created
+                entries.append(
+                    cast(
+                        dict[str, Any],
+                        scrub_value(
+                            {
+                                "id": request_id,
+                                "state": state,
+                                "stage": str(status.get("stage") or "Запрос создан"),
+                                "progress": max(0, min(100, progress)),
+                                "detail": str(status.get("detail") or ""),
+                                "current_version": str(
+                                    req.get("current_version") or ""
+                                ),
+                                "target_version": str(
+                                    status.get("target_version")
+                                    or req.get("target_version")
+                                    or ""
+                                ),
+                                "created_at": created,
+                                "updated_at": updated,
+                                "telegram_id": mask_telegram_id(req.get("user_id")),
+                                "cancellable": state
+                                in {"queued", "awaiting_confirmation"},
+                            }
+                        ),
+                    )
+                )
+            entries.sort(
+                key=lambda item: (
+                    float(item["updated_at"]),
+                    float(item["created_at"]),
+                ),
+                reverse=True,
+            )
+            return entries[:limit]
+
+        return await asyncio.to_thread(gather)
+
+    @app.post("/api/update/cancel")
+    async def update_cancel(
+        request: Request,
+        body: UpdateCancelRequest,
+        user_id: int = Depends(current_user),
+    ) -> Any:
+        """Отменяет запрос до подтверждения/старта; работает только со spool."""
+        client = request.client.host if request.client else "unknown"
+        if not update_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        origin = request.headers.get("origin", "")
+        if config.public_origin and origin and origin != config.public_origin:
+            raise HTTPException(status_code=403, detail="чужой Origin")
+        request_id = body.id.strip()
+        if not valid_id(request_id):
+            raise HTTPException(status_code=400, detail="некорректный запрос")
+        result = await asyncio.to_thread(
+            cancel_request, config.settings.update_spool_dir, request_id
+        )
+        state = scrub_text(result.state)[:80]
+        if not result.found:
+            record_login(
+                "update_cancel",
+                telegram_id=user_id,
+                ok=False,
+                result="запрос не найден",
+            )
+            return JSONResponse(
+                status_code=404,
+                content={"ok": False, "state": "unknown", "detail": "запрос не найден"},
+            )
+        if not result.cancelled:
+            record_login(
+                "update_cancel",
+                telegram_id=user_id,
+                ok=False,
+                result=f"нельзя отменить: {state}",
+            )
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "ok": False,
+                    "state": state,
+                    "detail": "обновление уже запущено или завершено",
+                },
+            )
+        record_login(
+            "update_cancel",
+            telegram_id=user_id,
+            ok=True,
+            result="отменено до запуска",
+        )
+        return {"ok": True, "state": state}
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:

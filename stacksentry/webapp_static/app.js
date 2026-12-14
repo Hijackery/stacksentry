@@ -65,6 +65,11 @@
     updateStatus: null,
     updateRequesting: false,
     updateTimer: null,
+    updateCenter: null,
+    updateCenterAt: 0,
+    updateCenterLoading: false,
+    updateCenterError: "",
+    updateCancelling: "",
     detail: null,
     searchOpen: false,
     searchQuery: "",
@@ -192,6 +197,17 @@
     "Очередь пуста": "Queue is empty", "Нет заглушённых": "Nothing muted",
     "Кандидатов нет": "No candidates",
     "Состояния правил, очередь уведомлений и заглушённые сигналы. Только чтение.": "Rule states, notification queue and muted signals. Read-only.",
+    "Центр обновлений": "Update center",
+    "Последние запросы из Mini App. Отменить можно только до подтверждения в Telegram.": "Recent requests from the Mini App. Cancel is available only before confirmation in Telegram.",
+    "Запросов обновления пока нет.": "No update requests yet.",
+    "Не удалось загрузить центр обновлений": "Could not load the update center",
+    "Обновляю…": "Refreshing…", "Отменить": "Cancel",
+    "Создан": "Created", "Обновлён": "Updated",
+    "Ждёт подтверждения": "Awaiting confirmation", "Установка": "Installing",
+    "Отменено": "Cancelled", "Истекло": "Expired", "Неизвестно": "Unknown",
+    "Отменить запрос на обновление?": "Cancel the update request?",
+    "Запрос обновления отменён": "Update request cancelled",
+    "Не удалось отменить запрос": "Could not cancel the request",
   };
 
   function t(ru, en) {
@@ -672,6 +688,131 @@
     if (card) card.outerHTML = renderUpdateCard();
   }
 
+  const UPDATE_STATE_LABELS = {
+    queued: ["В очереди", "Queued"],
+    awaiting_confirmation: ["Ждёт подтверждения", "Awaiting confirmation"],
+    running: ["Выполняется", "Running"],
+    installing: ["Установка", "Installing"],
+    done: ["Готово", "Done"],
+    failed: ["Ошибка", "Failed"],
+    cancelled: ["Отменено", "Cancelled"],
+    expired: ["Истекло", "Expired"],
+    unknown: ["Неизвестно", "Unknown"],
+  };
+
+  function updateStateLabel(value) {
+    const pair = UPDATE_STATE_LABELS[value];
+    return pair ? t(pair[0], pair[1]) : String(value || "—");
+  }
+
+  function updateStateTone(value) {
+    if (value === "done") return "ok";
+    if (["failed", "cancelled", "expired", "unknown"].includes(value)) return "bad";
+    return "warn";
+  }
+
+  function updateCenterRow(item) {
+    const progress = Math.round(clamp(Number(item.progress) || 0));
+    const current = item.current_version || "—";
+    const target = item.target_version || "—";
+    const stage = item.stage || updateStateLabel(item.state);
+    const cancel = item.cancellable
+      ? `<button class="link-button" type="button" data-cancel-update="${esc(item.id)}"${state.updateCancelling === item.id ? " disabled" : ""}>${t("Отменить", "Cancel")}</button>`
+      : "";
+    return `<div class="list-row">
+      <div class="row-main">
+        <span class="row-title">${esc(stage)} <span class="hint">${esc(item.id)}</span></span>
+        <span class="row-sub">${esc(updateStateLabel(item.state))} · ${progress}% · ${esc(current)} → ${esc(target)}</span>
+        <span class="row-sub">${esc(t("Создан", "Created"))} ${esc(auditTime(item.created_at))} · ${esc(t("Обновлён", "Updated"))} ${esc(auditTime(item.updated_at))}</span>
+      </div>
+      <span class="chip ${updateStateTone(item.state)}">${esc(updateStateLabel(item.state))}</span>
+      ${cancel}
+    </div>`;
+  }
+
+  function renderUpdateCenter() {
+    const data = state.updateCenter;
+    let body = "";
+    if (state.updateCenterLoading && !data) {
+      body = `<div class="hint">${t("Загрузка…", "Loading…")}</div>`;
+    } else if (state.updateCenterError && !data) {
+      body = `<p class="hint">${esc(state.updateCenterError)}</p><button class="link-button" type="button" data-refresh-update-center>${t("Повторить", "Retry")}</button>`;
+    } else if (!data || !data.length) {
+      body = `<div class="hint">${t("Запросов обновления пока нет.", "No update requests yet.")}</div>`;
+    } else {
+      body = `<div class="list">${data.map(updateCenterRow).join("")}</div>`;
+    }
+    const refresh = state.updateCenterLoading
+      ? t("Обновляю…", "Refreshing…")
+      : t("Обновить", "Refresh");
+    return `<section class="card" id="update-center">
+      <div class="card-head"><h2>${t("Центр обновлений", "Update center")}</h2><button class="link-button" type="button" data-refresh-update-center${state.updateCenterLoading ? " disabled" : ""}>${refresh}</button></div>
+      <p class="hint">${t("Последние запросы из Mini App. Отменить можно только до подтверждения в Telegram.", "Recent requests from the Mini App. Cancel is available only before confirmation in Telegram.")}</p>
+      ${state.updateCenterError && data ? `<p class="hint">${esc(state.updateCenterError)}</p>` : ""}
+      ${body}
+    </section>`;
+  }
+
+  function refreshUpdateCenter() {
+    const card = $("update-center");
+    if (card) card.outerHTML = renderUpdateCenter();
+  }
+
+  async function loadUpdateCenter(force = false) {
+    if (state.updateCenterLoading) return;
+    if (!force && state.updateCenter && Date.now() - state.updateCenterAt < 30000) return;
+    state.updateCenterLoading = true;
+    state.updateCenterError = "";
+    refreshUpdateCenter();
+    try {
+      state.updateCenter = await api("/api/update/requests?limit=10");
+      state.updateCenterAt = Date.now();
+    } catch (error) {
+      state.updateCenterError = error.message || t("Не удалось загрузить центр обновлений", "Could not load the update center");
+    } finally {
+      state.updateCenterLoading = false;
+      refreshUpdateCenter();
+    }
+  }
+
+  function cancelUpdateRequest(id) {
+    const requestId = String(id || "");
+    if (!requestId || state.updateCancelling) return;
+    const proceed = () => { doCancelUpdateRequest(requestId); };
+    const question = t("Отменить запрос на обновление?", "Cancel the update request?");
+    if (tg && typeof tg.showConfirm === "function") {
+      tg.showConfirm(question, (confirmed) => { if (confirmed) proceed(); });
+      return;
+    }
+    if (window.confirm(question)) proceed();
+  }
+
+  async function doCancelUpdateRequest(requestId) {
+    state.updateCancelling = requestId;
+    refreshUpdateCenter();
+    try {
+      const result = await api("/api/update/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: requestId }),
+      });
+      if (state.updateRequest === requestId) {
+        state.updateRequest = "";
+        state.updateStatus = { state: result.state || "cancelled", progress: 0, stage: t("Отменено", "Cancelled") };
+        saveUpdateRequest("");
+      }
+      showToast(t("Запрос обновления отменён", "Update request cancelled"));
+      await loadUpdateCenter(true);
+    } catch (error) {
+      showToast(error.message || t("Не удалось отменить запрос", "Could not cancel the request"));
+      await loadUpdateCenter(true);
+    } finally {
+      state.updateCancelling = "";
+      if (state.active === "help") render(true);
+      else refreshUpdateCenter();
+    }
+  }
+
   async function loadUpdate(force = false, refresh = false) {
     if (state.updateLoading) return;
     if (!force && state.update && Date.now() - state.updateAt < 60000) return;
@@ -708,6 +849,7 @@
       state.updateStatus = response;
       saveUpdateRequest(response.id);
       startUpdatePolling();
+      loadUpdateCenter(true);
     } catch (error) {
       showToast(error.message || "Не удалось запросить обновление");
     } finally {
@@ -887,8 +1029,9 @@
       <div class="help-body"><p class="hint">${text}</p></div>
     </details>`).join("");
     if (!state.update && !state.updateLoading) setTimeout(() => loadUpdate(false), 0);
+    if (!state.updateCenter && !state.updateCenterLoading) setTimeout(() => loadUpdateCenter(false), 0);
     return renderHero("ok", t("Помощь", "Help"), t("Короткая инструкция по разделам Mini App и боту.", "A short guide to Mini App sections and the bot.")) +
-      renderUpdateCard() + cardsHtml;
+      renderUpdateCard() + renderUpdateCenter() + cardsHtml;
   }
 
   function renderServices() {
@@ -2322,6 +2465,15 @@
     const nav = event.target.closest("[data-nav]");
     if (nav) {
       switchTab(nav.dataset.nav);
+      return;
+    }
+    if (event.target.closest("[data-cancel-update]")) {
+      const button = event.target.closest("[data-cancel-update]");
+      cancelUpdateRequest(button.dataset.cancelUpdate || "");
+      return;
+    }
+    if (event.target.closest("[data-refresh-update-center]")) {
+      loadUpdateCenter(true);
       return;
     }
     if (event.target.closest("[data-request-update]")) {
