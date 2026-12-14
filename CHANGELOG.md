@@ -16,7 +16,16 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ## [Unreleased]
 
-Пока нет изменений после 1.5.0.
+Пока нет изменений после 1.6.0.
+
+## [1.6.0] (2026-12-14)
+
+- Mini App: экран «Алерты и инциденты» — сводка critical/warning/unknown/ok,
+  очередь уведомлений с ошибками и попытками, активные заглушки, счётчики
+  ложных срабатываний и кандидаты правил. Только чтение, секреты вычищаются.
+- API `/api/alerts` с лимитом, rate-limit и read-only storage-методами
+  `list_alert_states`, `list_mutes`, `list_outbox`, `list_candidates`,
+  `list_feedback`.
 
 ## [1.5.0] (2026-12-14)
 

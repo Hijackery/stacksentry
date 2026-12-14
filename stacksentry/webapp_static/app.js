@@ -13,7 +13,7 @@
   const BASE_TABS = [
     ["overview", "Обзор"], ["server", "Сервер"], ["services", "Службы"], ["panel", "Панель"],
     ["traffic", "Трафик"], ["subs", "Подписки"], ["history", "История"],
-    ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["audit", "Аудит"], ["help", "Помощь"],
+    ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["audit", "Аудит"], ["alerts", "Алерты"], ["help", "Помощь"],
   ];
   function readPins() {
     try {
@@ -87,6 +87,9 @@
     auditError: "",
     auditToken: 0,
     auditTimer: null,
+    alertsData: null,
+    alertsError: "",
+    alertsToken: 0,
     pins: readPins(),
     dashboard: readDashboard(),
     dashboardOpen: false,
@@ -133,7 +136,7 @@
   const EN_TABS = {
     overview: "Overview", server: "Server", services: "Services", panel: "Panel",
     traffic: "Traffic", subs: "Subscriptions", history: "History", maintenance: "Maintenance", help: "Help",
-    terminal: "Terminal", diag: "Diagnostics", audit: "Audit",
+    terminal: "Terminal", diag: "Diagnostics", audit: "Audit", alerts: "Alerts",
   };
 
   const RU_EN = {
@@ -179,6 +182,16 @@
     "Журнал пуст или фильтр ничего не нашёл.": "The journal is empty or the filter matched nothing.",
     "Последние действия и отказы. ID скрыты, секреты вычищены.": "Recent actions and denials. IDs masked, secrets scrubbed.",
     "Сессия истекла. Обновите данные, чтобы войти снова.": "Session expired. Refresh to sign in again.",
+    "Алерты": "Alerts", "Алерты и инциденты": "Alerts and incidents",
+    "Состояния правил": "Rule states", "Очередь уведомлений": "Notification queue",
+    "Заглушено": "Muted", "Ложные срабатывания": "False positives",
+    "Кандидаты": "Candidates", "Ошибок доставки": "Delivery errors",
+    "В очереди": "Pending", "Эскалация": "Escalated", "Попыток": "Attempts",
+    "Ошибка": "Error", "Нет активных алертов": "No active alerts",
+    "Алерты недоступны": "Alerts unavailable", "Активных": "Active",
+    "Очередь пуста": "Queue is empty", "Нет заглушённых": "Nothing muted",
+    "Кандидатов нет": "No candidates",
+    "Состояния правил, очередь уведомлений и заглушённые сигналы. Только чтение.": "Rule states, notification queue and muted signals. Read-only.",
   };
 
   function t(ru, en) {
@@ -1248,6 +1261,123 @@
     ].filter(Boolean).join("");
   }
 
+  function alertTone(value) {
+    if (value === "critical") return "bad";
+    if (value === "ok") return "ok";
+    return "warn";
+  }
+
+  function alertStateRow(row) {
+    const escalated = row.escalated ? ` · ${t("Эскалация", "Escalated")}` : "";
+    return `<div class="list-row">
+      <span class="dot ${alertTone(row.state)}"></span>
+      <div class="row-main">
+        <span class="row-title">${esc(row.key)}</span>
+        <span class="row-sub">${esc(auditTime(row.changed_at))}${esc(escalated)}</span>
+      </div>
+      <span class="chip ${alertTone(row.state)}">${esc(row.state)}</span>
+    </div>`;
+  }
+
+  function alertOutboxEntry(row) {
+    const meta = [
+      row.severity,
+      `${t("Попыток", "Attempts")} ${Number(row.attempts) || 0}`,
+      row.last_error ? `${t("Ошибка", "Error")}: ${auditPreview(row.last_error, 80)}` : "",
+    ].filter(Boolean).join(" · ");
+    return `<details class="card">
+      <summary><strong>${esc(row.title)}</strong> <span class="hint">${esc(meta)}</span></summary>
+      <pre>${esc(row.detail || "—")}</pre>
+      ${row.resolve ? `<p class="hint">${esc(row.resolve)}</p>` : ""}
+      ${row.last_error ? `<p class="hint">${esc(row.last_error)}</p>` : ""}
+    </details>`;
+  }
+
+  function renderAlertsShell() {
+    return `${renderHero(
+      "ok",
+      t("Алерты и инциденты", "Alerts and incidents"),
+      t("Состояния правил, очередь уведомлений и заглушённые сигналы. Только чтение.", "Rule states, notification queue and muted signals. Read-only."),
+      true,
+    )}
+      <div id="alerts-body" class="skeleton-stack" aria-busy="true">
+        <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
+      </div>`;
+  }
+
+  function renderAlertsBody() {
+    const body = $("alerts-body");
+    if (!body) return;
+    body.removeAttribute("aria-busy");
+    if (state.alertsError) {
+      body.className = "";
+      body.innerHTML = emptyState(
+        t("Алерты недоступны", "Alerts unavailable"),
+        state.alertsError,
+        `<button class="primary" type="button" data-retry>${t("Повторить", "Retry")}</button>`,
+      );
+      return;
+    }
+    const data = state.alertsData;
+    if (!data) return;
+    const s = data.summary || {};
+    const tone = s.critical ? "bad" : s.warning ? "warn" : "ok";
+    const states = data.states || [];
+    const outbox = data.outbox || [];
+    const mutes = data.mutes || [];
+    const feedback = data.feedback || [];
+    const candidates = data.candidates || [];
+    const chips = `<section class="card">
+      <div class="card-head"><h2>${t("Активных", "Active")}</h2><span class="chip ${tone}">${Number(s.critical || 0) + Number(s.warning || 0)}</span></div>
+      <div class="kv">
+        <div class="kv-row"><span>critical</span><strong>${Number(s.critical || 0)}</strong></div>
+        <div class="kv-row"><span>warning</span><strong>${Number(s.warning || 0)}</strong></div>
+        <div class="kv-row"><span>unknown</span><strong>${Number(s.unknown || 0)}</strong></div>
+        <div class="kv-row"><span>${t("В очереди", "Pending")}</span><strong>${Number(s.pending || 0)}</strong></div>
+        <div class="kv-row"><span>${t("Ошибок доставки", "Delivery errors")}</span><strong>${Number(s.outbox_errors || 0)}</strong></div>
+        <div class="kv-row"><span>${t("Заглушено", "Muted")}</span><strong>${Number(s.muted || 0)}</strong></div>
+      </div>
+    </section>`;
+    const stateList = states.length
+      ? states.map(alertStateRow).join("")
+      : `<div class="hint">${t("Нет активных алертов", "No active alerts")}</div>`;
+    const outboxList = outbox.length
+      ? outbox.map(alertOutboxEntry).join("")
+      : `<div class="hint">${t("Очередь пуста", "Queue is empty")}</div>`;
+    const muteList = mutes.length
+      ? mutes.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.until))}</span></div><span class="chip">${esc(row.state || "—")}</span></div>`).join("")
+      : `<div class="hint">${t("Нет заглушённых", "Nothing muted")}</div>`;
+    const feedbackList = feedback.length
+      ? feedback.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.last_false_positive_at))}</span></div><span class="chip warn">${Number(row.false_positive_count || 0)}</span></div>`).join("")
+      : `<div class="hint">${t("Нет данных", "No data")}</div>`;
+    const candidateList = candidates.length
+      ? candidates.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.updated_at))} · ${Number(row.seen) || 0}</span></div><span class="chip ${alertTone(row.state)}">${esc(row.state)}</span></div>`).join("")
+      : `<div class="hint">${t("Кандидатов нет", "No candidates")}</div>`;
+    body.className = "";
+    body.innerHTML = `${chips}
+      <section class="card"><div class="card-head"><h2>${t("Состояния правил", "Rule states")}</h2><span class="chip">${states.length}</span></div><div class="list">${stateList}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Очередь уведомлений", "Notification queue")}</h2><span class="chip ${Number(s.outbox_errors || 0) ? "bad" : "ok"}">${outbox.length}</span></div><div class="list">${outboxList}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Заглушено", "Muted")}</h2><span class="chip">${mutes.length}</span></div><div class="list">${muteList}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Ложные срабатывания", "False positives")}</h2><span class="chip">${feedback.length}</span></div><div class="list">${feedbackList}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Кандидаты", "Candidates")}</h2><span class="chip">${candidates.length}</span></div><div class="list">${candidateList}</div></section>`;
+  }
+
+  async function loadAlerts() {
+    const token = ++state.alertsToken;
+    state.alertsError = "";
+    try {
+      const data = await api("/api/alerts?limit=50");
+      if (token !== state.alertsToken || state.active !== "alerts") return;
+      state.alertsData = data;
+    } catch (error) {
+      if (token !== state.alertsToken || state.active !== "alerts") return;
+      state.alertsError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Алерты недоступны", "Alerts unavailable"));
+    }
+    renderAlertsBody();
+  }
+
   function auditTime(ts) {
     const date = new Date(Number(ts) * 1000);
     if (Number.isNaN(date.getTime())) return "—";
@@ -1759,6 +1889,10 @@
     else if (state.active === "audit") {
       view.innerHTML = renderAuditShell();
       await loadAudit(state.auditRows.length === 0);
+    }
+    else if (state.active === "alerts") {
+      view.innerHTML = renderAlertsShell();
+      await loadAlerts();
     }
     else if (state.active === "help") view.innerHTML = renderHelp();
     else if (state.active === "history") {

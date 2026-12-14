@@ -137,6 +137,40 @@ def test_audit_filters_and_offset(storage: Storage) -> None:
     assert page[0]["id"] != storage.recent_audit(1)[0]["id"]
 
 
+def test_alert_read_lists(storage: Storage) -> None:
+    storage.set_alert_state("cpu", "warning", changed_at=100.0)
+    storage.set_alert_state("disk", "critical", changed_at=200.0)
+    storage.set_alert_state("net", "ok")
+    assert [row["key"] for row in storage.list_alert_states(10)][:2] == [
+        "disk",
+        "cpu",
+    ]
+
+    storage.mute("cpu", 60)
+    storage.mute("expired", -1)
+    assert [row["key"] for row in storage.list_mutes()] == ["cpu"]
+    assert len(storage.list_mutes(active_only=False)) == 2
+
+    storage.set_alert_candidate("disk", "critical", seen=3, first_seen=10.0)
+    assert storage.list_candidates()[0]["key"] == "disk"
+
+    storage.record_false_positive("cpu")
+    storage.record_false_positive("cpu")
+    assert storage.list_feedback()[0]["false_positive_count"] == 2
+
+    storage.enqueue_alert(
+        state_key="disk",
+        rule="disk",
+        severity="critical",
+        title="Disk full",
+        detail="https://panel/sub?token=abc",
+    )
+    row_id = storage.list_outbox()[0]["id"]
+    storage.retry_alert(row_id, "token=abc", 0.0)
+    failed = storage.list_outbox(only_errors=True)
+    assert failed[0]["last_error"] == "token=abc"
+
+
 def test_pending_jobs_survive_restart(storage: Storage) -> None:
     """Фоновое обновление должно дождаться отчёта даже после рестарта бота."""
     job_id = storage.add_pending_job("apt_upgrade", "upgrade", chat_id=1, user_id=42)

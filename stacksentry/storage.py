@@ -780,3 +780,61 @@ class Storage:
             self.conn.execute(
                 "DELETE FROM alert_mutes WHERE until <= ?", (time.time(),)
             )
+
+    # --------------------------------------------------------- alert reads
+
+    def list_alert_states(self, limit: int = 200) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self.conn.execute(
+                    "SELECT * FROM alert_state ORDER BY "
+                    "CASE state WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 "
+                    "WHEN 'unknown' THEN 2 ELSE 3 END, changed_at DESC LIMIT ?",
+                    (max(1, min(limit, 500)),),
+                ).fetchall()
+            )
+
+    def list_mutes(
+        self, limit: int = 100, *, active_only: bool = True
+    ) -> list[sqlite3.Row]:
+        query = (
+            "SELECT m.key, m.until, s.state FROM alert_mutes AS m "
+            "LEFT JOIN alert_state AS s ON s.key = m.key"
+        )
+        args: list[object] = []
+        if active_only:
+            query += " WHERE m.until > ?"
+            args.append(time.time())
+        query += " ORDER BY m.until DESC LIMIT ?"
+        args.append(max(1, min(limit, 500)))
+        with self._lock:
+            return list(self.conn.execute(query, args).fetchall())
+
+    def list_outbox(
+        self, limit: int = 50, *, only_errors: bool = False
+    ) -> list[sqlite3.Row]:
+        query = "SELECT * FROM alert_outbox"
+        if only_errors:
+            query += " WHERE last_error IS NOT NULL"
+        query += " ORDER BY id DESC LIMIT ?"
+        with self._lock:
+            return list(self.conn.execute(query, (max(1, min(limit, 500)),)).fetchall())
+
+    def list_candidates(self, limit: int = 100) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self.conn.execute(
+                    "SELECT * FROM alert_candidates ORDER BY updated_at DESC LIMIT ?",
+                    (max(1, min(limit, 500)),),
+                ).fetchall()
+            )
+
+    def list_feedback(self, limit: int = 50) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self.conn.execute(
+                    "SELECT * FROM alert_feedback ORDER BY "
+                    "false_positive_count DESC, last_false_positive_at DESC LIMIT ?",
+                    (max(1, min(limit, 500)),),
+                ).fetchall()
+            )

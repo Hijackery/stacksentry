@@ -136,6 +136,13 @@ def audit_json(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def row_json(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        key: scrub_value(row[key])
+        for key in row.keys()  # noqa: SIM118 — sqlite3.Row итерируется значениями
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class WebAppConfig:
     settings: Settings
@@ -308,6 +315,7 @@ def create_app(
     totp_limiter = RateLimiter(limit=5, window=60.0)
     preauth_limiter = RateLimiter(limit=20, window=60.0)
     audit_limiter = RateLimiter(limit=30, window=60.0)
+    alerts_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -794,6 +802,48 @@ def create_app(
             analytics.get_series, time.time() - hours * 3600, hours
         )
         return [dict(row) for row in rows]
+
+    @app.get("/api/alerts")
+    async def alerts(
+        request: Request,
+        limit: int = 50,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not alerts_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        limit = max(1, min(limit, 100))
+
+        def gather() -> dict[str, Any]:
+            states = analytics.list_alert_states(500)
+            outbox = analytics.list_outbox(500)
+            mutes = analytics.list_mutes(500)
+            candidates = analytics.list_candidates(limit)
+            feedback = analytics.list_feedback(limit)
+            pending = analytics.count_pending_alerts()
+            counts = {"critical": 0, "warning": 0, "unknown": 0, "ok": 0}
+            for row in states:
+                key = str(row["state"])
+                counts[key] = counts.get(key, 0) + 1
+            return {
+                "summary": {
+                    **counts,
+                    "muted": len(mutes),
+                    "pending": pending,
+                    "outbox_errors": sum(1 for row in outbox if row["last_error"]),
+                    "candidates": len(candidates),
+                },
+                "states": [row_json(row) for row in states[:limit]],
+                "outbox": [row_json(row) for row in outbox[:limit]],
+                "mutes": [row_json(row) for row in mutes[:limit]],
+                "candidates": [row_json(row) for row in candidates],
+                "feedback": [row_json(row) for row in feedback],
+            }
+
+        try:
+            return await asyncio.to_thread(gather)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="алерты недоступны") from exc
 
     @app.get("/api/audit")
     async def audit(
