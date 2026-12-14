@@ -23,6 +23,7 @@ from stacksentry.update_spool import (
     read_json,
     request_path,
     status_path,
+    write_json,
     write_status,
 )
 from stacksentry.updates import UpdateInfo
@@ -433,6 +434,151 @@ def test_update_request_creates_spool_and_status(
     assert status_path(spool, request_id).is_file()
 
 
+def _seed_update_request(
+    spool: Path,
+    request_id: str,
+    *,
+    state: str = "awaiting_confirmation",
+    user_id: int = 123456789,
+    stage: str = "Ожидает подтверждения",
+    detail: str = "",
+    target_version: str = "1.7.0",
+) -> None:
+    write_json(
+        request_path(spool, request_id),
+        {
+            "id": request_id,
+            "user_id": user_id,
+            "created_at": time.time(),
+            "current_version": "1.6.0",
+            "target_version": target_version,
+            "target_sha": "b" * 40,
+        },
+    )
+    write_status(
+        spool,
+        request_id,
+        state=state,
+        progress=20,
+        stage=stage,
+        detail=detail,
+        target_version=target_version,
+    )
+
+
+def test_update_requests_api_auth_empty_and_scrubbing(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, settings = _mini_app(make_settings, storage)
+    assert TestClient(client.app).get("/api/update/requests").status_code == 401
+    assert client.get("/api/update/requests").json() == []
+
+    spool = settings.update_spool_dir
+    request_id = "update-req-0001"
+    _seed_update_request(
+        spool,
+        request_id,
+        stage="Ожидает token=supersecret",
+        detail="Bearer abcdef123456",
+        target_version="1.7.0 token=supersecret",
+    )
+    rows = client.get("/api/update/requests").json()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == request_id
+    assert row["state"] == "awaiting_confirmation"
+    assert row["progress"] == 20
+    assert row["current_version"] == "1.6.0"
+    assert row["target_version"].startswith("1.7.0")
+    assert row["telegram_id"] == "…6789"
+    assert row["cancellable"] is True
+    assert row["stage"] == "Ожидает token=***"
+    assert row["detail"] == "Bearer ***"
+    text = json.dumps(rows)
+    assert "supersecret" not in text
+    assert "abcdef" not in text
+    assert "123456789" not in text
+
+    _seed_update_request(spool, "update-req-0002", state="running")
+    _seed_update_request(spool, "update-req-0003", state="done")
+    assert len(client.get("/api/update/requests?limit=1").json()) == 1
+    assert len(client.get("/api/update/requests?limit=2").json()) == 2
+    assert len(client.get("/api/update/requests?limit=999").json()) == 3
+
+
+def test_update_cancel_api_auth_unknown_and_running(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, settings = _mini_app(make_settings, storage)
+    assert (
+        TestClient(client.app)
+        .post("/api/update/cancel", json={"id": "unknown-0001"})
+        .status_code
+        == 401
+    )
+
+    unknown = client.post("/api/update/cancel", json={"id": "unknown-0001"})
+    assert unknown.status_code == 404
+    assert unknown.json()["state"] == "unknown"
+    assert client.post("/api/update/cancel", json={"id": "bad id"}).status_code == 400
+
+    spool = settings.update_spool_dir
+    request_id = "cancel-req-0001"
+    _seed_update_request(spool, request_id, state="running")
+    conflict = client.post("/api/update/cancel", json={"id": request_id})
+    assert conflict.status_code == 409
+    assert conflict.json()["state"] == "running"
+    assert status_path(spool, request_id).is_file()
+    assert request_path(spool, request_id).is_file()
+
+    rows = storage.recent_audit(action="update_cancel")
+    assert len(rows) == 2
+    assert all(row["ok"] == 0 for row in rows)
+    assert "supersecret" not in json.dumps([row["result"] for row in rows])
+
+
+def test_update_cancel_api_cancels_queued_and_audits(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, settings = _mini_app(make_settings, storage)
+    spool = settings.update_spool_dir
+    request_id = "cancel-req-0002"
+    _seed_update_request(spool, request_id, state="queued")
+
+    response = client.post("/api/update/cancel", json={"id": request_id})
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "state": "cancelled"}
+    status = read_json(status_path(spool, request_id))
+    assert status is not None
+    assert status["state"] == "cancelled"
+    assert not request_path(spool, request_id).exists()
+
+    rows = storage.recent_audit(action="update_cancel")
+    assert len(rows) == 1
+    assert rows[0]["ok"] == 1
+    assert rows[0]["telegram_id"] == ADMIN_ID
+    assert rows[0]["result"] == "отменено до запуска"
+    api_rows = client.get("/api/audit?action=update_cancel").json()
+    assert api_rows[0]["telegram_id"] == "…"
+    assert "supersecret" not in json.dumps(api_rows)
+
+
+def test_update_cancel_api_rejects_cross_origin(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, settings = _mini_app(make_settings, storage, origin="https://app.example")
+    client.cookies.set("stacksentry_session", issue_cookie(SECRET, ADMIN_ID, 3600))
+    spool = settings.update_spool_dir
+    _seed_update_request(spool, "cancel-req-0003", state="queued")
+    response = client.post(
+        "/api/update/cancel",
+        json={"id": "cancel-req-0003"},
+        headers={"origin": "https://evil.example"},
+    )
+    assert response.status_code == 403
+    assert read_json(status_path(spool, "cancel-req-0003"))["state"] == "queued"  # type: ignore[index]
+
+
 def test_metrics_and_health_endpoints(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:
@@ -661,6 +807,24 @@ def test_mini_app_has_alerts_tab() -> None:
     assert "syncBackButton" in js
     assert "HapticFeedback" in js
     assert "subs-filter" in js
+
+
+def test_mini_app_has_update_center() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function renderUpdateCenter()" in js
+    assert "function loadUpdateCenter(" in js
+    assert "function cancelUpdateRequest(" in js
+    assert "/api/update/requests?limit=10" in js
+    assert "/api/update/cancel" in js
+    assert "data-cancel-update" in js
+    assert "data-refresh-update-center" in js
+    assert "Центр обновлений" in js
+    assert "tg.showConfirm" in js
+    assert "UPDATE_STATE_LABELS" in js
 
 
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:

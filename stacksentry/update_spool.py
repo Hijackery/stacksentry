@@ -8,13 +8,22 @@ import re
 import secrets
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 REQUEST_PREFIX = "request-"
 STATUS_PREFIX = "status-"
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+CANCELLABLE_STATES = frozenset({"queued", "awaiting_confirmation"})
 _MAX_JSON = 64 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class CancelResult:
+    found: bool
+    cancelled: bool
+    state: str
 
 
 def valid_id(value: str) -> bool:
@@ -60,12 +69,12 @@ def read_json(path: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def list_requests(
-    spool: Path, *, max_age: float = 600.0, now: float | None = None
+def _list_payloads(
+    spool: Path, prefix: str, *, max_age: float, now: float | None
 ) -> list[tuple[Path, dict[str, Any]]]:
     moment = time.time() if now is None else now
     try:
-        paths = list(spool.glob(f"{REQUEST_PREFIX}*.json"))
+        paths = list(spool.glob(f"{prefix}*.json"))
     except OSError:
         return []
     result: list[tuple[Path, dict[str, Any]]] = []
@@ -81,6 +90,18 @@ def list_requests(
         if payload is not None:
             result.append((path, payload))
     return result
+
+
+def list_requests(
+    spool: Path, *, max_age: float = 600.0, now: float | None = None
+) -> list[tuple[Path, dict[str, Any]]]:
+    return _list_payloads(spool, REQUEST_PREFIX, max_age=max_age, now=now)
+
+
+def list_statuses(
+    spool: Path, *, max_age: float = 7 * 86400, now: float | None = None
+) -> list[tuple[Path, dict[str, Any]]]:
+    return _list_payloads(spool, STATUS_PREFIX, max_age=max_age, now=now)
 
 
 def write_status(
@@ -125,6 +146,32 @@ def prune_statuses(spool: Path, *, max_age: float = 7 * 86400) -> None:
                 remove(path)
         except OSError:
             continue
+
+
+def cancel_request(spool: Path, request_id: str) -> CancelResult:
+    """Отменяет запрос до подтверждения; запущенное обновление не трогает."""
+    if not valid_id(request_id):
+        raise ValueError("некорректный id запроса")
+    request = read_json(request_path(spool, request_id))
+    status = read_status(spool, request_id)
+    if request is None and status is None:
+        return CancelResult(found=False, cancelled=False, state="unknown")
+    state = str((status or {}).get("state") or "queued")
+    if state not in CANCELLABLE_STATES:
+        return CancelResult(found=True, cancelled=False, state=state)
+    source = status or request or {}
+    write_status(
+        spool,
+        request_id,
+        state="cancelled",
+        progress=0,
+        stage="Отменено",
+        detail="Обновление не запускалось.",
+        target_sha=str(source.get("target_sha", "")),
+        target_version=str(source.get("target_version", "")),
+    )
+    remove(request_path(spool, request_id))
+    return CancelResult(found=True, cancelled=True, state="cancelled")
 
 
 def remove(path: Path) -> None:
