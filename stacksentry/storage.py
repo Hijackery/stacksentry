@@ -677,21 +677,40 @@ class Storage:
             )
             return cur.rowcount == 1
 
-    def recent_audit(self, limit: int = 15, *, only: str = "") -> list[sqlite3.Row]:
+    def recent_audit(
+        self,
+        limit: int = 15,
+        *,
+        only: str = "",
+        action: str = "",
+        actor: int | None = None,
+        offset: int = 0,
+    ) -> list[sqlite3.Row]:
         """Последние записи журнала.
 
         ``only``: пусто — все, ``denied`` — только отказы, ``actions`` — только
-        действия. Разбор инцидента ночью начинается с фильтра, а не с чтения
-        всего подряд.
+        действия. ``action``/``actor`` сужают выборку, ``offset`` листает её.
+        Разбор инцидента ночью начинается с фильтра, а не с чтения всего.
         """
-        query = "SELECT * FROM audit_log"
+        where: list[str] = []
+        args: list[object] = []
         if only == "denied":
-            query += " WHERE action = 'denied'"
+            where.append("action = 'denied'")
         elif only == "actions":
-            query += " WHERE action != 'denied'"
-        query += " ORDER BY ts DESC LIMIT ?"
+            where.append("action != 'denied'")
+        if action:
+            where.append("action = ?")
+            args.append(action)
+        if actor is not None:
+            where.append("telegram_id = ?")
+            args.append(actor)
+        query = "SELECT * FROM audit_log"
+        if where:
+            query += " WHERE " + " AND ".join(where)
+        query += " ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?"
+        args.extend([max(1, min(limit, 500)), max(0, offset)])
         with self._lock:
-            return list(self.conn.execute(query, (limit,)).fetchall())
+            return list(self.conn.execute(query, args).fetchall())
 
     def mute(self, key: str, seconds: float) -> float:
         """«Знаю, до утра»: заглушить алерт по ключу, вернуть время окончания."""

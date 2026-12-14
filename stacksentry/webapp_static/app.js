@@ -13,7 +13,7 @@
   const BASE_TABS = [
     ["overview", "Обзор"], ["server", "Сервер"], ["services", "Службы"], ["panel", "Панель"],
     ["traffic", "Трафик"], ["subs", "Подписки"], ["history", "История"],
-    ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["help", "Помощь"],
+    ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["audit", "Аудит"], ["help", "Помощь"],
   ];
   function readPins() {
     try {
@@ -79,6 +79,14 @@
     loading: false,
     historyHours: 24,
     historyToken: 0,
+    auditFilter: "all",
+    auditAction: "",
+    auditOffset: 0,
+    auditRows: [],
+    auditDone: false,
+    auditError: "",
+    auditToken: 0,
+    auditTimer: null,
     pins: readPins(),
     dashboard: readDashboard(),
     dashboardOpen: false,
@@ -125,7 +133,7 @@
   const EN_TABS = {
     overview: "Overview", server: "Server", services: "Services", panel: "Panel",
     traffic: "Traffic", subs: "Subscriptions", history: "History", maintenance: "Maintenance", help: "Help",
-    terminal: "Terminal", diag: "Diagnostics",
+    terminal: "Terminal", diag: "Diagnostics", audit: "Audit",
   };
 
   const RU_EN = {
@@ -161,6 +169,16 @@
     "Память": "Memory", "В закладки": "Bookmark", "Убрать закладку": "Remove bookmark",
     "Что делать": "What to do", "Идёт обновление": "Updating",
     "Новая версия StackSentry": "New StackSentry version",
+    "Аудит": "Audit", "Аудит и безопасность": "Audit and security",
+    "Все": "All", "Отказы": "Denials", "Действия": "Actions",
+    "Параметры": "Parameters", "Результат": "Result", "Показать ещё": "Load more",
+    "Записей нет": "No entries", "Не удалось загрузить аудит": "Could not load audit",
+    "Действие": "Action", "Время": "Time", "Фильтр по действию": "Filter by action",
+    "Запись аудита": "Audit entry", "Без подробностей": "No details",
+    "Фильтр аудита": "Audit filter",
+    "Журнал пуст или фильтр ничего не нашёл.": "The journal is empty or the filter matched nothing.",
+    "Последние действия и отказы. ID скрыты, секреты вычищены.": "Recent actions and denials. IDs masked, secrets scrubbed.",
+    "Сессия истекла. Обновите данные, чтобы войти снова.": "Session expired. Refresh to sign in again.",
   };
 
   function t(ru, en) {
@@ -1230,6 +1248,152 @@
     ].filter(Boolean).join("");
   }
 
+  function auditTime(ts) {
+    const date = new Date(Number(ts) * 1000);
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleString("ru-RU", {
+      day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+
+  function auditPreview(value, limit = 90) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  }
+
+  function auditActionLabel(action) {
+    if (action === "denied") return t("Отказ", "Denied");
+    if (action === "login") return t("Вход", "Sign in");
+    return action || "—";
+  }
+
+  function renderAuditShell() {
+    const filters = [["all", t("Все", "All")], ["denied", t("Отказы", "Denials")], ["actions", t("Действия", "Actions")]]
+      .map(([key, label]) => `<button type="button" data-audit-filter="${key}" class="${state.auditFilter === key ? "active" : ""}">${esc(label)}</button>`)
+      .join("");
+    return `${renderHero(
+      "ok",
+      t("Аудит и безопасность", "Audit and security"),
+      t("Последние действия и отказы. ID скрыты, секреты вычищены.", "Recent actions and denials. IDs masked, secrets scrubbed."),
+      true,
+    )}
+      <div class="search"><label class="sr-only" for="audit-action">${t("Фильтр по действию", "Filter by action")}</label><input id="audit-action" type="search" placeholder="${t("Фильтр по действию", "Filter by action")}" autocomplete="off" value="${esc(state.auditAction)}"></div>
+      <div class="segmented" role="group" aria-label="${esc(t("Фильтр аудита", "Audit filter"))}">${filters}</div>
+      <div id="audit-body" class="skeleton-stack" aria-busy="true">
+        <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
+      </div>`;
+  }
+
+  function auditRow(row) {
+    const subline = [row.telegram_id || "—", row.result ? auditPreview(row.result) : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return `<button class="list-row clickable" type="button" data-audit-row="${Number(row.id)}">
+      <span class="dot ${row.ok ? "ok" : "bad"}"></span>
+      <div class="row-main">
+        <span class="row-title">${esc(auditActionLabel(row.action))}</span>
+        <span class="row-sub">${esc(subline)}</span>
+      </div>
+      <span class="chip ${row.ok ? "ok" : "bad"}">${esc(auditTime(row.ts))}</span>
+    </button>`;
+  }
+
+  function renderAuditBody() {
+    const body = $("audit-body");
+    if (!body) return;
+    body.removeAttribute("aria-busy");
+    if (state.auditError && !state.auditRows.length) {
+      body.className = "";
+      body.innerHTML = emptyState(
+        t("Не удалось загрузить аудит", "Could not load audit"),
+        state.auditError,
+        `<button class="primary" type="button" data-retry>${t("Повторить", "Retry")}</button>`,
+      );
+      return;
+    }
+    if (!state.auditRows.length) {
+      body.className = "";
+      body.innerHTML = emptyState(
+        t("Записей нет", "No entries"),
+        t("Журнал пуст или фильтр ничего не нашёл.", "The journal is empty or the filter matched nothing."),
+      );
+      return;
+    }
+    const more = state.auditDone
+      ? ""
+      : `<button class="ghost" type="button" data-audit-more>${t("Показать ещё", "Load more")}</button>`;
+    body.className = "list";
+    body.innerHTML = `${state.auditRows.map(auditRow).join("")}${more}`;
+  }
+
+  async function loadAudit(reset = false) {
+    if (reset) {
+      state.auditRows = [];
+      state.auditOffset = 0;
+      state.auditDone = false;
+      state.auditError = "";
+    }
+    const token = ++state.auditToken;
+    const body = $("audit-body");
+    if (body && reset) {
+      body.className = "skeleton-stack";
+      body.setAttribute("aria-busy", "true");
+      body.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>';
+    }
+    const query = new URLSearchParams({
+      only: state.auditFilter, limit: "50", offset: String(state.auditOffset),
+    });
+    if (state.auditAction) query.set("action", state.auditAction);
+    try {
+      const rows = await api(`/api/audit?${query.toString()}`);
+      if (token !== state.auditToken || state.active !== "audit") return;
+      state.auditRows = reset ? rows : state.auditRows.concat(rows);
+      state.auditDone = rows.length < 50;
+      state.auditError = "";
+    } catch (error) {
+      if (token !== state.auditToken || state.active !== "audit") return;
+      state.auditError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Аудит недоступен.", "Audit unavailable."));
+    }
+    if (token === state.auditToken) renderAuditBody();
+  }
+
+  function renderAuditDetail(id) {
+    const row = state.auditRows.find((item) => Number(item.id) === id);
+    if (!row) {
+      return emptyState(t("Запись не найдена", "Entry not found"), String(id), detailBack());
+    }
+    let params = "—";
+    if (row.params != null) {
+      try {
+        params = JSON.stringify(row.params, null, 2);
+      } catch (_) {
+        params = String(row.params);
+      }
+    }
+    return `${detailBack()}
+      ${renderHero(
+        row.ok ? "ok" : "bad",
+        auditActionLabel(row.action),
+        row.result ? auditPreview(row.result, 160) : t("Без подробностей", "No details"),
+        true,
+      )}
+      <section class="card">
+        <div class="card-head"><h2>${t("Запись аудита", "Audit entry")}</h2><span class="chip ${row.ok ? "ok" : "bad"}">${row.ok ? "OK" : t("Отказ", "Denied")}</span></div>
+        <div class="kv">
+          <div class="kv-row"><span>${t("Время", "Time")}</span><strong>${esc(auditTime(row.ts))}</strong></div>
+          <div class="kv-row"><span>${t("Действие", "Action")}</span><strong>${esc(auditActionLabel(row.action))}</strong></div>
+          <div class="kv-row"><span>Telegram ID</span><strong>${esc(row.telegram_id || "—")}</strong></div>
+          <div class="kv-row"><span>${t("Результат", "Result")}</span><strong>${esc(row.result || "—")}</strong></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>${t("Параметры", "Parameters")}</h2></div>
+        <pre>${esc(params)}</pre>
+      </section>`;
+  }
+
   function renderHistoryShell() {
     const hours = [24, 168, 720].includes(state.historyHours) ? state.historyHours : 24;
     return `<div class="segmented" role="group" aria-label="Период истории">
@@ -1502,6 +1666,8 @@
       view.innerHTML = renderSubDetail(Number(id));
     } else if (kind === "check") {
       view.innerHTML = renderCheckDetail(Number(id));
+    } else if (kind === "audit") {
+      view.innerHTML = renderAuditDetail(Number(id));
     }
   }
 
@@ -1590,6 +1756,10 @@
     else if (state.active === "subs") renderSubs();
     else if (state.active === "maintenance") view.innerHTML = renderMaintenance();
     else if (state.active === "diag") view.innerHTML = renderDiagnostics();
+    else if (state.active === "audit") {
+      view.innerHTML = renderAuditShell();
+      await loadAudit(state.auditRows.length === 0);
+    }
     else if (state.active === "help") view.innerHTML = renderHelp();
     else if (state.active === "history") {
       view.innerHTML = renderHistoryShell();
@@ -1944,6 +2114,25 @@
       openDetail("check", Number(check.dataset.check));
       return;
     }
+    const auditFilter = event.target.closest("[data-audit-filter]");
+    if (auditFilter) {
+      const value = auditFilter.dataset.auditFilter || "all";
+      state.auditFilter = ["all", "denied", "actions"].includes(value) ? value : "all";
+      state.auditRows = [];
+      state.auditOffset = 0;
+      render();
+      return;
+    }
+    if (event.target.closest("[data-audit-more]")) {
+      state.auditOffset = state.auditRows.length;
+      loadAudit(false);
+      return;
+    }
+    const auditRowButton = event.target.closest("[data-audit-row]");
+    if (auditRowButton) {
+      openDetail("audit", Number(auditRowButton.dataset.auditRow));
+      return;
+    }
     const logs = event.target.closest("[data-service-logs]");
     if (logs) {
       const name = logs.dataset.serviceLogs || "";
@@ -2029,6 +2218,13 @@
     if (event.target.id === "global-search") {
       state.searchQuery = event.target.value;
       applySearchFilter();
+    }
+    if (event.target.id === "audit-action") {
+      state.auditAction = event.target.value.trim();
+      clearTimeout(state.auditTimer);
+      state.auditTimer = setTimeout(() => {
+        if (state.active === "audit" && !state.detail) loadAudit(true);
+      }, 350);
     }
   });
 

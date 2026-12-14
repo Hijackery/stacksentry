@@ -115,6 +115,28 @@ def test_audit_records_every_action(storage: Storage) -> None:
     assert rows[1]["params"] == '{"args": ["x-ui"]}'
 
 
+def test_audit_filters_and_offset(storage: Storage) -> None:
+    storage.audit("reboot", telegram_id=42, ok=True)
+    storage.audit("denied", telegram_id=7, ok=False, result="not admin")
+    storage.audit("restart_service", telegram_id=42, ok=True)
+    storage.audit("reboot", telegram_id=7, ok=True)
+
+    assert [row["action"] for row in storage.recent_audit(10, only="denied")] == [
+        "denied"
+    ]
+    assert "denied" not in [
+        row["action"] for row in storage.recent_audit(10, only="actions")
+    ]
+    assert [row["telegram_id"] for row in storage.recent_audit(10, actor=7)] == [7, 7]
+    assert [row["action"] for row in storage.recent_audit(10, action="reboot")] == [
+        "reboot",
+        "reboot",
+    ]
+    page = storage.recent_audit(1, offset=1)
+    assert len(page) == 1
+    assert page[0]["id"] != storage.recent_audit(1)[0]["id"]
+
+
 def test_pending_jobs_survive_restart(storage: Storage) -> None:
     """Фоновое обновление должно дождаться отчёта даже после рестарта бота."""
     job_id = storage.add_pending_job("apt_upgrade", "upgrade", chat_id=1, user_id=42)
