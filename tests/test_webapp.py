@@ -301,12 +301,16 @@ def test_logs_endpoint_only_for_watched_services(
         argv: list[str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
         assert argv[0] == "journalctl"
-        return subprocess.CompletedProcess(argv, 0, "line one\nline two\n", "")
+        return subprocess.CompletedProcess(
+            argv, 0, "line one\ntoken=supersecret\nline two\n", ""
+        )
 
     monkeypatch.setattr("stacksentry.webapp.subprocess.run", fake_run)
     response = client.get("/api/logs?service=x-ui&lines=20")
     assert response.status_code == 200
     assert "line two" in response.json()["text"]
+    assert "token=***" in response.json()["text"]
+    assert "supersecret" not in response.json()["text"]
     assert client.get("/api/logs?service=ssh").status_code == 404
 
 
@@ -337,6 +341,106 @@ def test_session_ttl_can_be_selected_and_logout_works(
     assert client.post("/api/session/ttl", json={"ttl": 1}).status_code == 400
     assert client.post("/api/session/logout").status_code == 200
     assert client.get("/api/status").status_code == 401
+
+
+def test_logout_revokes_only_current_cookie(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="revoke")},
+    )
+    assert login.status_code == 200, login.text
+    current = client.cookies.get("stacksentry_session")
+    other = issue_cookie(SECRET, ADMIN_ID, 3600)
+    assert current
+
+    assert client.post("/api/logout").status_code == 200
+    client.cookies.set("stacksentry_session", current)
+    assert client.get("/api/status").status_code == 401
+    client.cookies.set("stacksentry_session", other)
+    assert client.get("/api/status").status_code == 200
+
+
+def test_csrf_required_for_public_origin(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    origin = "https://app.example.com"
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=origin
+    )
+    app = create_app(
+        _config(settings, origin=origin),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app, base_url="https://testserver")
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="csrf")},
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["csrf"]
+    assert token
+    assert client.get("/api/meta").json()["csrf"] == token
+
+    assert client.post("/api/session/ttl", json={"ttl": 900}).status_code == 403
+    wrong = client.post(
+        "/api/session/ttl",
+        json={"ttl": 900},
+        headers={"X-CSRF-Token": "wrong"},
+    )
+    assert wrong.status_code == 403
+    changed = client.post(
+        "/api/session/ttl",
+        json={"ttl": 900},
+        headers={"X-CSRF-Token": token},
+    )
+    assert changed.status_code == 200, changed.text
+    rotated = changed.json()["csrf"]
+    assert rotated and rotated != token
+    assert client.get("/api/meta").json()["csrf"] == rotated
+
+
+def test_logs_history_and_update_are_rate_limited(
+    make_settings: Callable[..., Settings],
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+
+    def fake_run(
+        argv: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "line\n", "")
+
+    monkeypatch.setattr("stacksentry.webapp.subprocess.run", fake_run)
+    monkeypatch.setattr(
+        "stacksentry.webapp.check_for_update",
+        lambda **_kw: UpdateInfo(
+            current_version="1.0.0",
+            current_sha="a" * 40,
+            remote_sha="b" * 40,
+            remote_version="1.1.0",
+            remote_date="",
+            remote_message="",
+            update_available=False,
+            repo="Hijackery/stacksentry",
+        ),
+    )
+    logs = [client.get("/api/logs?service=x-ui").status_code for _ in range(31)]
+    assert logs[-1] == 429
+    history = [client.get("/api/history").status_code for _ in range(31)]
+    assert history[-1] == 429
+    update = [client.get("/api/update").status_code for _ in range(31)]
+    assert update[-1] == 429
 
 
 def test_history_reads_bot_analytics_storage(

@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS replay_keys (
 
 CREATE INDEX IF NOT EXISTS idx_replay_expires ON replay_keys(expires);
 
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+    jti TEXT PRIMARY KEY,
+    revoked_at REAL NOT NULL,
+    user_id INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_revoked_sessions_at
+    ON revoked_sessions(revoked_at);
+
 CREATE TABLE IF NOT EXISTS screen_state (
     chat_id INTEGER PRIMARY KEY,
     message_id INTEGER NOT NULL,
@@ -676,6 +685,36 @@ class Storage:
                 (key, expires),
             )
             return cur.rowcount == 1
+
+    # --------------------------------------------------- revoked sessions
+
+    def revoke_session(
+        self,
+        jti: str,
+        *,
+        user_id: int | None = None,
+        revoked_at: float | None = None,
+    ) -> None:
+        moment = time.time() if revoked_at is None else revoked_at
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO revoked_sessions "
+                "(jti, revoked_at, user_id) VALUES (?, ?, ?)",
+                (jti, moment, user_id),
+            )
+
+    def is_session_revoked(self, jti: str) -> bool:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT 1 FROM revoked_sessions WHERE jti = ?", (jti,)
+            ).fetchone()
+            return row is not None
+
+    def prune_revoked_sessions(self, older_than: float) -> None:
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM revoked_sessions WHERE revoked_at < ?", (older_than,)
+            )
 
     def recent_audit(
         self,

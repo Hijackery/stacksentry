@@ -25,21 +25,39 @@
     tokenRow.hidden = true;
     history.replaceState(null, "", location.pathname + location.search);
   }
-  const parentOrigin = (() => {
-    try {
-      return new URL(document.referrer).origin;
-    } catch (_) {
-      return "";
-    }
-  })();
-  window.addEventListener("message", (event) => {
+  let parentOrigins = null;
+  const pendingMessages = [];
+
+  function originMatches(origin, pattern) {
+    if (!pattern.includes("*")) return origin === pattern;
+    const escaped = pattern
+      .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*/g, ".*");
+    return new RegExp(`^${escaped}$`).test(origin);
+  }
+
+  function originAllowed(origin) {
+    if (!Array.isArray(parentOrigins)) return false;
+    return parentOrigins.some((pattern) => originMatches(origin, String(pattern)));
+  }
+
+  function acceptMessage(event) {
     if (!event.data || event.data.type !== "stacksentry-init") return;
-    if (parentOrigin && event.origin !== parentOrigin) return;
+    if (!originAllowed(event.origin)) return;
     initData = String(event.data.initData || "").slice(0, 8192);
     if (initData) {
       tokenRow.hidden = true;
       loadSetup();
     }
+  }
+
+  window.addEventListener("message", (event) => {
+    if (!event.data || event.data.type !== "stacksentry-init") return;
+    if (parentOrigins === null) {
+      pendingMessages.push(event);
+      return;
+    }
+    acceptMessage(event);
   });
 
   let socket = null;
@@ -79,10 +97,19 @@
       const response = await fetch("/api/health", { cache: "no-store" });
       if (!response.ok) return;
       const data = await response.json();
+      parentOrigins = Array.isArray(data.parent_origins)
+        ? data.parent_origins.map((item) => String(item))
+        : [];
+      while (pendingMessages.length) acceptMessage(pendingMessages.shift());
       if (data.root) rootRow.hidden = false;
       if (data.setup) await loadSetup();
     } catch (_) {
       /* health не критичен */
+    } finally {
+      if (parentOrigins === null) {
+        parentOrigins = [];
+        pendingMessages.length = 0;
+      }
     }
   }
 
@@ -171,7 +198,7 @@
       modeEl.classList.toggle("root", rootSession);
       startTerminal();
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${scheme}://${location.host}/ws?ticket=${encodeURIComponent(data.ticket)}`);
+      socket = new WebSocket(`${scheme}://${location.host}/ws`);
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         setConnected(true, "подключено");

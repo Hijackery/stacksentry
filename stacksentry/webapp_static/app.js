@@ -58,6 +58,7 @@
     lang: (() => { try { return localStorage.getItem("stacksentry.lang") || ""; } catch (_) { return ""; } })(),
     sessionInfo: null,
     sessionSaving: false,
+    csrf: "",
     update: null,
     updateAt: 0,
     updateLoading: false,
@@ -982,11 +983,12 @@
     state.sessionSaving = true;
     render(true);
     try {
-      await api("/api/session/ttl", {
+      const data = await api("/api/session/ttl", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: Number(select.value) }),
       });
+      state.csrf = (data && data.csrf) || state.csrf;
       await loadSessionInfo();
       showToast(t("Срок сессии обновлён", "Session duration updated"));
     } catch (error) {
@@ -2093,10 +2095,16 @@
   }
 
   async function api(path, options = {}) {
+    const method = String(options.method || "GET").toUpperCase();
+    const headers = { ...(options.headers || {}) };
+    if (method !== "GET" && method !== "HEAD" && state.csrf) {
+      headers["X-CSRF-Token"] = state.csrf;
+    }
     const response = await fetch(path, {
       cache: "no-store",
       credentials: "same-origin",
       ...options,
+      headers,
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
@@ -2179,7 +2187,7 @@
       button.disabled = true;
       button.textContent = "Проверяю…";
       try {
-        await api("/api/session", {
+        const data = await api("/api/session", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -2188,6 +2196,7 @@
             sessionTtl: Number(($("auth-session-ttl") || {}).value || 3600),
           }),
         });
+        state.csrf = (data && data.csrf) || "";
         state.authPending = false;
         state.authRetry = 0;
         await load();
@@ -2207,11 +2216,12 @@
       return false;
     }
     try {
-      await api("/api/session", {
+      const data = await api("/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ initData }),
       });
+      state.csrf = (data && data.csrf) || "";
       return true;
     } catch (error) {
       if (error.code === "totp_required") {
@@ -2229,6 +2239,7 @@
       const meta = await api("/api/meta");
       state.metaLoaded = true;
       state.version = meta.version || "";
+      state.csrf = meta.csrf || state.csrf;
       if (!state.lang) state.lang = meta.language || "ru";
       updateLangButton();
       const build = $("build");

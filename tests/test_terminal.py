@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
+from stacksentry.storage import Storage
 from stacksentry.terminal import config
 from stacksentry.terminal.auth import (
     AuthError,
@@ -141,6 +142,47 @@ def test_session_accepts_valid_totp(tmp_path) -> None:  # type: ignore[no-untype
     body = response.json()
     assert body["ticket"]
     assert body["user"]["id"] == 42
+
+
+def test_terminal_ws_uses_http_only_ticket_cookie(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+
+    async def fake_bridge(ws, _settings, *, root):  # type: ignore[no-untyped-def]
+        await ws.send_text("ready")
+
+    monkeypatch.setattr("stacksentry.terminal.server._bridge", fake_bridge)
+    client = TestClient(create_app(settings))
+    response = client.post(
+        "/api/session",
+        json={
+            "initData": _init_data(),
+            "totp": totp_code(settings.totp_secret),
+            "root": False,
+        },
+    )
+    assert response.status_code == 200, response.text
+    cookie = response.headers.get("set-cookie", "").lower()
+    assert "stacksentry_terminal=" in cookie
+    assert "httponly" in cookie
+    assert "secure" in cookie
+    assert "samesite=none" in cookie
+    ticket = client.cookies.get("stacksentry_terminal")
+    assert ticket
+    with client.websocket_connect(
+        "/ws",
+        headers={
+            "origin": settings.public_origin,
+            "cookie": f"stacksentry_terminal={ticket}",
+        },
+    ) as ws:
+        assert ws.receive_text() == "ready"
+    store = Storage(settings.replay_db)
+    try:
+        actions = {row["action"] for row in store.recent_audit(50)}
+    finally:
+        store.close()
+    assert "terminal_open" in actions
+    assert "terminal_close" in actions
 
 
 def test_root_requires_flag(tmp_path) -> None:  # type: ignore[no-untyped-def]

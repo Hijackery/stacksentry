@@ -249,6 +249,18 @@ def _cookie_payload(
     return payload
 
 
+def cookie_jti(secret: str, cookie: str, *, now: float | None = None) -> str | None:
+    payload = _cookie_payload(secret, cookie, now=now)
+    if payload is None:
+        return None
+    jti = payload.get("jti")
+    return str(jti) if isinstance(jti, str) and jti else None
+
+
+def csrf_token(secret: str, jti: str) -> str:
+    return _sign(secret, f"csrf:{jti}")
+
+
 def verify_cookie(secret: str, cookie: str, *, now: float | None = None) -> int | None:
     payload = _cookie_payload(secret, cookie, now=now)
     return int(payload["uid"]) if payload is not None else None
@@ -324,6 +336,8 @@ def create_app(
     audit_limiter = RateLimiter(limit=30, window=60.0)
     alerts_limiter = RateLimiter(limit=30, window=60.0)
     update_limiter = RateLimiter(limit=30, window=60.0)
+    logs_limiter = RateLimiter(limit=30, window=60.0)
+    history_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -342,6 +356,22 @@ def create_app(
             return JSONResponse(
                 {"detail": "cross-site запрос запрещён"}, status_code=403
             )
+        if (
+            config.public_origin
+            and request.method == "POST"
+            and request.url.path.startswith("/api/")
+            and request.url.path != "/api/session"
+        ):
+            cookie = request.cookies.get(COOKIE_NAME, "")
+            jti = cookie_jti(config.secret, cookie) if cookie else None
+            expected = csrf_token(config.secret, jti) if jti else ""
+            supplied = request.headers.get("x-csrf-token", "")
+            try:
+                matched = bool(expected) and hmac.compare_digest(expected, supplied)
+            except (TypeError, UnicodeError):
+                matched = False
+            if not matched:
+                return JSONResponse({"detail": "неверный CSRF-токен"}, status_code=403)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -372,12 +402,26 @@ def create_app(
 
     def current_user(request: Request) -> int:
         cookie = request.cookies.get(COOKIE_NAME, "")
-        uid = verify_cookie(config.secret, cookie) if cookie else None
-        if uid is None or uid not in config.settings.admin_ids:
+        payload = _cookie_payload(config.secret, cookie) if cookie else None
+        if payload is None:
             raise HTTPException(status_code=401, detail="нужен вход через Telegram")
+        uid = int(payload["uid"])
+        if uid not in config.settings.admin_ids:
+            raise HTTPException(status_code=401, detail="нужен вход через Telegram")
+        jti = payload.get("jti")
+        if isinstance(jti, str) and jti:
+            try:
+                revoked = storage.is_session_revoked(jti)
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning("Не удалось проверить отзыв сессии: %s", exc)
+                raise HTTPException(
+                    status_code=401, detail="сессия недоступна"
+                ) from exc
+            if revoked:
+                raise HTTPException(status_code=401, detail="сессия завершена")
         return uid
 
-    def set_session_cookie(response: Response, user_id: int, ttl: int) -> None:
+    def set_session_cookie(response: Response, user_id: int, ttl: int) -> str:
         cookie = issue_cookie(config.secret, user_id, ttl)
         response.set_cookie(
             COOKIE_NAME,
@@ -389,6 +433,26 @@ def create_app(
             samesite="none" if config.public_origin else "lax",
             path="/",
         )
+        return cookie_jti(config.secret, cookie) or ""
+
+    def delete_session_cookie(response: Response) -> None:
+        response.delete_cookie(
+            COOKIE_NAME,
+            path="/",
+            secure=bool(config.public_origin),
+            samesite="none" if config.public_origin else "lax",
+        )
+
+    def revoke_current_session(request: Request, user_id: int) -> None:
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        jti = cookie_jti(config.secret, cookie) if cookie else None
+        if not jti:
+            return
+        try:
+            storage.revoke_session(jti, user_id=user_id)
+            storage.prune_revoked_sessions(time.time() - 7 * 86400)
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("Не удалось отозвать сессию: %s", exc)
 
     def record_login(
         action: str,
@@ -523,7 +587,7 @@ def create_app(
         ttl = body.session_ttl or config.session_ttl
         if body.session_ttl and body.session_ttl not in SESSION_TTLS:
             raise HTTPException(status_code=400, detail="недопустимый срок сессии")
-        set_session_cookie(response, user_id, ttl)
+        jti = set_session_cookie(response, user_id, ttl)
         record_login(
             "login",
             telegram_id=user_id,
@@ -539,6 +603,7 @@ def create_app(
             "panel_enabled": config.settings.panel_enabled,
             "services": list(config.settings.services),
             "session_ttl": ttl,
+            "csrf": csrf_token(config.secret, jti) if jti else "",
         }
 
     @app.get("/api/session/info")
@@ -561,14 +626,15 @@ def create_app(
     ) -> dict[str, Any]:
         if body.ttl not in SESSION_TTLS:
             raise HTTPException(status_code=400, detail="недопустимый срок сессии")
-        set_session_cookie(response, user_id, body.ttl)
-        return {"session_ttl": body.ttl}
+        jti = set_session_cookie(response, user_id, body.ttl)
+        return {
+            "session_ttl": body.ttl,
+            "csrf": csrf_token(config.secret, jti) if jti else "",
+        }
 
-    @app.post("/api/session/logout")
-    async def session_logout(
-        response: Response, user_id: int = Depends(current_user)
-    ) -> dict[str, bool]:
-        response.delete_cookie(COOKIE_NAME, path="/")
+    def logout_current(request: Request, response: Response, user_id: int) -> None:
+        revoke_current_session(request, user_id)
+        delete_session_cookie(response)
         record_login(
             "logout",
             telegram_id=user_id,
@@ -576,10 +642,27 @@ def create_app(
             result="mini-app",
             params={"app": "mini-app"},
         )
+
+    @app.post("/api/session/logout")
+    async def session_logout(
+        request: Request, response: Response, user_id: int = Depends(current_user)
+    ) -> dict[str, bool]:
+        logout_current(request, response, user_id)
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    async def logout(
+        request: Request, response: Response, user_id: int = Depends(current_user)
+    ) -> dict[str, bool]:
+        logout_current(request, response, user_id)
         return {"ok": True}
 
     @app.get("/api/meta")
-    async def meta(user_id: int = Depends(current_user)) -> dict[str, Any]:
+    async def meta(
+        request: Request, user_id: int = Depends(current_user)
+    ) -> dict[str, Any]:
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        jti = cookie_jti(config.secret, cookie) if cookie else None
         return {
             "version": __version__,
             "language": config.settings.language,
@@ -587,6 +670,7 @@ def create_app(
             "services": list(config.settings.services),
             "require_2fa": config.settings.require_2fa,
             "terminal_origin": config.terminal_origin,
+            "csrf": csrf_token(config.secret, jti) if jti else "",
             "diagnostics": {
                 "panel_type": config.settings.panel_type,
                 "panel_enabled": config.settings.panel_enabled,
@@ -650,9 +734,14 @@ def create_app(
 
     @app.get("/api/update")
     async def update(
-        force: bool = False, user_id: int = Depends(current_user)
+        request: Request,
+        force: bool = False,
+        user_id: int = Depends(current_user),
     ) -> dict[str, Any]:
         """Проверка обновлений StackSentry без права что-либо устанавливать."""
+        client = request.client.host if request.client else "unknown"
+        if not update_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
         return await update_payload(force=force)
 
     @app.post("/api/update/request")
@@ -909,8 +998,14 @@ def create_app(
 
     @app.get("/api/logs")
     async def logs(
-        service: str, lines: int = 80, user_id: int = Depends(current_user)
+        request: Request,
+        service: str,
+        lines: int = 80,
+        user_id: int = Depends(current_user),
     ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not logs_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
         if service not in config.settings.services:
             raise HTTPException(status_code=404, detail="служба не наблюдается")
         limit = max(10, min(lines, 200))
@@ -941,10 +1036,18 @@ def create_app(
                 status_code=502,
                 detail=(proc.stderr or "journalctl недоступен").strip()[:300],
             )
-        return {"service": service, "text": proc.stdout[-12000:], "lines": limit}
+        text = scrub_text(proc.stdout[-12000:])
+        return {"service": service, "text": text, "lines": limit}
 
     @app.get("/api/history")
-    async def history(hours: int = 24, user_id: int = Depends(current_user)) -> Any:
+    async def history(
+        request: Request,
+        hours: int = 24,
+        user_id: int = Depends(current_user),
+    ) -> Any:
+        client = request.client.host if request.client else "unknown"
+        if not history_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
         hours = max(1, min(hours, 720))
         rows = await asyncio.to_thread(
             analytics.get_series, time.time() - hours * 3600, hours
