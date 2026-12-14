@@ -26,7 +26,14 @@ from typing import Any
 from urllib.parse import quote
 
 import segno
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,6 +52,7 @@ from .config import TerminalSettings
 
 logger = logging.getLogger("stacksentry.terminal")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+TICKET_COOKIE = "stacksentry_terminal"
 
 
 MAX_AUTH_BODY = 64 * 1024
@@ -90,6 +98,17 @@ def _origin_allowed(origin: str, settings: TerminalSettings) -> bool:
         f"http://127.0.0.1:{settings.port}",
         f"http://localhost:{settings.port}",
     }
+
+
+def _allowed_parent_origins(settings: TerminalSettings) -> list[str]:
+    origins: list[str] = []
+    for raw in settings.frame_ancestors.replace(",", " ").split():
+        token = raw.strip().strip("'\"")
+        if not token or token in {"'self'", "self", "'none'", "none"}:
+            continue
+        if token.startswith(("http://", "https://")):
+            origins.append(token)
+    return sorted(set(origins))
 
 
 def _resize(fd: int, cols: int, rows: int) -> None:
@@ -304,13 +323,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         # иначе сервис превращается в разведку конфигурации.
         client = request.client.host if request.client else ""
         origin = request.headers.get("origin", "")
+        parent_origins = _allowed_parent_origins(settings)
         trusted = client in {"127.0.0.1", "::1", "testclient"} or bool(
             origin and _origin_allowed(origin, settings)
         )
         if not trusted:
-            return {"ok": True}
+            return {"ok": True, "parent_origins": parent_origins}
         return {
             "ok": True,
+            "parent_origins": parent_origins,
             "root": settings.allow_root,
             "ssh": bool(settings.ssh_key),
             "totp": True,
@@ -346,7 +367,9 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         return {"secret": settings.totp_secret, "otpauth": uri, "qr_svg": svg}
 
     @app.post("/api/session")
-    async def session(request: Request, body: SessionRequest) -> dict[str, Any]:
+    async def session(
+        request: Request, body: SessionRequest, response: Response
+    ) -> dict[str, Any]:
         client = request.client.host if request.client else "unknown"
         # Лимит до проверки подписи/TOTP: не даём перебирать и жечь HMAC.
         if not preauth_limiter.allow(client):
@@ -406,6 +429,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
                 result=f"терминал: {exc}",
             )
             raise HTTPException(status_code=401, detail=str(exc)) from exc
+        response.set_cookie(
+            TICKET_COOKIE,
+            ticket,
+            max_age=settings.session_ttl,
+            httponly=True,
+            secure=bool(settings.public_origin),
+            samesite="none" if settings.public_origin else "lax",
+            path="/ws",
+        )
         logger.info(
             "terminal session: user=%s root=%s ip=%s", user_id, body.root, client
         )
@@ -429,7 +461,7 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         if not _origin_allowed(origin, settings):
             await ws.close(code=1008)
             return
-        ticket = ws.query_params.get("ticket", "")
+        ticket = ws.cookies.get(TICKET_COOKIE, "") or ws.query_params.get("ticket", "")
         try:
             info = tickets.consume(ticket)
             if info.root and not settings.allow_root:
@@ -438,6 +470,12 @@ def create_app(settings: TerminalSettings) -> FastAPI:
                 raise AuthError("не администратор")
         except AuthError as exc:
             logger.warning("terminal rejected: %s", exc)
+            record_audit(
+                "denied",
+                user_id=None,
+                ok=False,
+                result=f"терминал: {exc}",
+            )
             await ws.close(code=1008)
             return
         previous = sessions.get(info.user_id)
@@ -445,10 +483,23 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             with suppress(BaseException):
                 await previous.close(code=1000)
         if len(sessions) >= settings.max_sessions and info.user_id not in sessions:
+            record_audit(
+                "denied",
+                user_id=info.user_id,
+                ok=False,
+                result="терминал: лимит активных сессий",
+            )
             await ws.close(code=1013)
             return
         await ws.accept()
         sessions[info.user_id] = ws
+        record_audit(
+            "terminal_open",
+            user_id=info.user_id,
+            ok=True,
+            result="terminal",
+            params={"app": "terminal", "root": info.root},
+        )
         logger.info("terminal open: user=%s root=%s", info.user_id, info.root)
         try:
             await _bridge(ws, settings, root=info.root)
@@ -459,6 +510,12 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         finally:
             if sessions.get(info.user_id) is ws:
                 sessions.pop(info.user_id, None)
+            record_audit(
+                "terminal_close",
+                user_id=info.user_id,
+                ok=True,
+                result="terminal",
+            )
             logger.info("terminal closed: user=%s", info.user_id)
             with suppress(BaseException):
                 await ws.close(code=1000)
