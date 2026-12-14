@@ -11,8 +11,11 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
+import re
 import secrets
+import sqlite3
 import subprocess
 import time
 from dataclasses import asdict, dataclass, replace
@@ -43,6 +46,94 @@ from .updates import check_for_update
 COOKIE_NAME = "stacksentry_session"
 STATIC_DIR = Path(__file__).resolve().parent / "webapp_static"
 SESSION_TTLS = (900, 3600, 28800, 86400)
+
+logger = logging.getLogger(__name__)
+
+_SECRET_KEYS = {
+    "token",
+    "access_token",
+    "refresh_token",
+    "api_token",
+    "bot_token",
+    "webapp_secret",
+    "secret",
+    "password",
+    "passwd",
+    "pass",
+    "api_key",
+    "access_key",
+    "auth",
+    "authorization",
+    "ticket",
+    "hash",
+    "code",
+    "initdata",
+    "init_data",
+    "signature",
+    "sig",
+    "cookie",
+    "session",
+    "tgwebappdata",
+}
+
+_SECRET_TEXT_RE = re.compile(
+    r"(?i)\b(token|secret|password|passwd|pass|api[_-]?key|access[_-]?key|"
+    r"auth|authorization|ticket|hash|code|initdata|init_data|signature|sig|"
+    r"cookie|session)\b\s*[=:]\s*(['\"]?)([^\s'\"&,;]+)\2"
+)
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{6,}")
+
+
+def mask_telegram_id(value: object, *, keep: int = 4) -> str:
+    """Telegram ID — персональные данные: в API оставляем только хвост."""
+    if value is None or value == "":
+        return "—"
+    text = str(value)
+    return f"…{text[-keep:]}" if len(text) > keep else "…"
+
+
+def scrub_text(value: str) -> str:
+    text = _BEARER_RE.sub("Bearer ***", value)
+    return _SECRET_TEXT_RE.sub(lambda match: f"{match.group(1)}=***", text)
+
+
+def scrub_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): ("***" if str(key).lower() in _SECRET_KEYS else scrub_value(item))
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in value]
+    if isinstance(value, str):
+        return scrub_text(value)
+    return value
+
+
+def scrub_params(raw: object) -> Any:
+    if not raw:
+        return None
+    if isinstance(raw, (dict, list)):
+        return scrub_value(raw)
+    text = str(raw)
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        return scrub_text(text)
+    return scrub_value(parsed)
+
+
+def audit_json(row: sqlite3.Row) -> dict[str, Any]:
+    result = row["result"]
+    return {
+        "id": int(row["id"]),
+        "ts": float(row["ts"]),
+        "telegram_id": mask_telegram_id(row["telegram_id"]),
+        "action": scrub_text(str(row["action"])),
+        "ok": bool(row["ok"]),
+        "params": scrub_params(row["params"]),
+        "result": scrub_text(str(result)) if result else None,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +307,7 @@ def create_app(
     init_replay = ReplayGuard(ttl=360.0, claim=storage.claim_replay)
     totp_limiter = RateLimiter(limit=5, window=60.0)
     preauth_limiter = RateLimiter(limit=20, window=60.0)
+    audit_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -282,6 +374,26 @@ def create_app(
             path="/",
         )
 
+    def record_login(
+        action: str,
+        *,
+        telegram_id: int | None,
+        ok: bool,
+        result: str,
+        params: dict[str, Any] | None = None,
+    ) -> None:
+        """Вход пишем в журнал, но сбой журнала не должен ломать аутентификацию."""
+        try:
+            storage.audit(
+                action,
+                telegram_id=telegram_id,
+                params=params,
+                ok=ok,
+                result=result,
+            )
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("Не удалось записать вход в журнал: %s", exc)
+
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
         return {"ok": True}
@@ -292,16 +404,37 @@ def create_app(
     ) -> dict[str, Any]:
         client = request.client.host if request.client else "unknown"
         if not preauth_limiter.allow(client):
+            record_login(
+                "denied",
+                telegram_id=None,
+                ok=False,
+                result="вход: слишком много попыток",
+            )
             raise HTTPException(status_code=429, detail="слишком много попыток")
         origin = request.headers.get("origin", "")
         if config.public_origin and origin and origin != config.public_origin:
+            record_login(
+                "denied", telegram_id=None, ok=False, result="вход: чужой Origin"
+            )
             raise HTTPException(status_code=403, detail="чужой Origin")
         try:
             user = validate_init_data(body.init_data, config.settings.telegram_token)
         except Exception as exc:  # noqa: BLE001 — безопасный текст
+            record_login(
+                "denied",
+                telegram_id=None,
+                ok=False,
+                result=f"вход: {exc}",
+            )
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         user_id = int(user["id"])
         if user_id not in config.settings.admin_ids:
+            record_login(
+                "denied",
+                telegram_id=user_id,
+                ok=False,
+                result="вход: не администратор",
+            )
             raise HTTPException(status_code=403, detail="не администратор")
         if config.settings.require_2fa:
             code = normalize_totp(body.totp)
@@ -315,6 +448,12 @@ def create_app(
                 )
             client = request.client.host if request.client else "unknown"
             if not totp_limiter.allow(f"{client}:{user_id}"):
+                record_login(
+                    "denied",
+                    telegram_id=user_id,
+                    ok=False,
+                    result="вход: 2FA заблокирована лимитом",
+                )
                 raise HTTPException(
                     status_code=429,
                     detail={
@@ -323,6 +462,12 @@ def create_app(
                     },
                 )
             if len(code) != 6 or not verify_totp(config.settings.totp_secret, code):
+                record_login(
+                    "denied",
+                    telegram_id=user_id,
+                    ok=False,
+                    result="вход: неверный код 2FA",
+                )
                 raise HTTPException(
                     status_code=401,
                     detail={
@@ -331,6 +476,12 @@ def create_app(
                     },
                 )
             if not totp_replay.allow(f"{user_id}:{code}"):
+                record_login(
+                    "denied",
+                    telegram_id=user_id,
+                    ok=False,
+                    result="вход: код 2FA уже использован",
+                )
                 raise HTTPException(
                     status_code=401,
                     detail={
@@ -340,6 +491,12 @@ def create_app(
                 )
         init_key = "init:" + hashlib.sha256(body.init_data.encode()).hexdigest()
         if not init_replay.allow(init_key):
+            record_login(
+                "denied",
+                telegram_id=user_id,
+                ok=False,
+                result="вход: initData уже использован",
+            )
             raise HTTPException(
                 status_code=401,
                 detail={
@@ -351,6 +508,13 @@ def create_app(
         if body.session_ttl and body.session_ttl not in SESSION_TTLS:
             raise HTTPException(status_code=400, detail="недопустимый срок сессии")
         set_session_cookie(response, user_id, ttl)
+        record_login(
+            "login",
+            telegram_id=user_id,
+            ok=True,
+            result="mini-app",
+            params={"app": "mini-app", "ttl": ttl},
+        )
         return {
             "user": {
                 "id": user_id,
@@ -389,6 +553,13 @@ def create_app(
         response: Response, user_id: int = Depends(current_user)
     ) -> dict[str, bool]:
         response.delete_cookie(COOKIE_NAME, path="/")
+        record_login(
+            "logout",
+            telegram_id=user_id,
+            ok=True,
+            result="mini-app",
+            params={"app": "mini-app"},
+        )
         return {"ok": True}
 
     @app.get("/api/meta")
@@ -625,18 +796,45 @@ def create_app(
         return [dict(row) for row in rows]
 
     @app.get("/api/audit")
-    async def audit(limit: int = 30, user_id: int = Depends(current_user)) -> Any:
+    async def audit(
+        request: Request,
+        only: str = "all",
+        action: str = "",
+        actor: int | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        user_id: int = Depends(current_user),
+    ) -> list[dict[str, Any]]:
+        client = request.client.host if request.client else "unknown"
+        if not audit_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        if only not in {"all", "denied", "actions"}:
+            raise HTTPException(status_code=400, detail="недопустимый фильтр")
         limit = max(1, min(limit, 200))
-        rows = await asyncio.to_thread(analytics.recent_audit, limit)
-        return [
-            {
-                "ts": row["ts"],
-                "action": row["action"],
-                "ok": bool(row["ok"]),
-                "result": row["result"],
-            }
-            for row in rows
-        ]
+        offset = max(0, min(offset, 100_000))
+        action = (action or "").strip()[:80]
+        mode = "" if only == "all" else only
+
+        def fetch(store: Storage) -> list[sqlite3.Row]:
+            return store.recent_audit(
+                limit + offset,
+                only=mode,
+                action=action,
+                actor=actor,
+                offset=0,
+            )
+
+        sources = [analytics] if analytics is storage else [analytics, storage]
+        rows: list[sqlite3.Row] = []
+        for store in sources:
+            try:
+                rows.extend(await asyncio.to_thread(fetch, store))
+            except (sqlite3.Error, OSError) as exc:
+                raise HTTPException(
+                    status_code=503, detail="журнал аудита недоступен"
+                ) from exc
+        rows.sort(key=lambda row: (float(row["ts"]), int(row["id"])), reverse=True)
+        return [audit_json(row) for row in rows[offset : offset + limit]]
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def index() -> HTMLResponse:

@@ -97,6 +97,91 @@ class FakeMonitor:
         )
 
 
+def _mini_app(
+    make_settings: Callable[..., Settings],
+    storage: Storage,
+    *,
+    origin: str = "",
+) -> tuple[TestClient, Settings]:
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=origin
+    )
+    app = create_app(
+        _config(settings, origin=origin),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/api/session", json={"initData": _init_data(settings.telegram_token)}
+    )
+    assert response.status_code == 200, response.text
+    return client, settings
+
+
+def test_audit_api_masks_ids_and_scrubs_secrets(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    storage.audit(
+        "reboot",
+        telegram_id=123456789,
+        params={
+            "args": ["x-ui"],
+            "token": "supersecret",
+            "url": "https://panel.example/sub?token=abc",
+        },
+        ok=False,
+        result="failed token=abc Bearer abcdef123456",
+    )
+    storage.audit("denied", telegram_id=7, ok=False, result="not admin")
+
+    response = client.get("/api/audit")
+    assert response.status_code == 200
+    body = response.json()
+    row = next(item for item in body if item["action"] == "reboot")
+    assert row["telegram_id"] == "…6789"
+    assert row["ok"] is False
+    assert row["params"]["token"] == "***"
+    assert "supersecret" not in response.text
+    assert "abc" not in row["params"]["url"]
+    assert "Bearer ***" in row["result"]
+    assert "token=***" in row["result"]
+
+
+def test_audit_api_filters_limits_and_errors(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    storage.audit("reboot", telegram_id=42, ok=True)
+    storage.audit("denied", telegram_id=7, ok=False, result="not admin")
+    storage.audit("restart_service", telegram_id=42, ok=True)
+
+    denied = client.get("/api/audit?only=denied").json()
+    assert [row["action"] for row in denied] == ["denied"]
+    actions = client.get("/api/audit?only=actions").json()
+    assert "denied" not in [row["action"] for row in actions]
+    only_reboot = client.get("/api/audit?action=reboot").json()
+    assert [row["action"] for row in only_reboot] == ["reboot"]
+    assert len(client.get("/api/audit?limit=1").json()) == 1
+    assert client.get("/api/audit?only=bad").status_code == 400
+    assert client.get("/api/audit?offset=-5").status_code == 200
+
+
+def test_audit_api_requires_admin_and_rate_limits(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    assert TestClient(client.app).get("/api/audit").status_code == 401
+
+    forged = TestClient(client.app)
+    forged.cookies.set("stacksentry_session", issue_cookie(SECRET, 7, 3600))
+    assert forged.get("/api/audit").status_code == 401
+
+    statuses = [client.get("/api/audit").status_code for _ in range(31)]
+    assert statuses[-1] == 429
+
+
 def test_cookie_roundtrip_and_tamper() -> None:
     cookie = issue_cookie(SECRET, ADMIN_ID, 3600)
     assert verify_cookie(SECRET, cookie) == ADMIN_ID
@@ -493,6 +578,23 @@ def test_mini_app_has_help_tab() -> None:
     assert "stacksentry.pins" in js
     assert "Настроить дашборд" in js
     assert "renderServiceDetail" in js
+
+
+def test_mini_app_has_audit_tab() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert '["audit", "Аудит"]' in js
+    assert "function renderAuditShell()" in js
+    assert "function loadAudit(" in js
+    assert 'state.active === "audit"' in js
+    assert "data-audit-filter" in js
+    assert "data-audit-more" in js
+    assert "data-audit-row" in js
+    assert "auditRows" in js
+    assert "/api/audit?" in js
     assert "renderServer" in js
     assert "health-ring" in js
     assert "renderTrafficDonut" in js

@@ -16,6 +16,7 @@ import logging
 import os
 import pty
 import signal
+import sqlite3
 import struct
 import termios
 import time
@@ -236,6 +237,27 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     init_replay = ReplayGuard(ttl=360.0, claim=claim)
     sessions: dict[int, WebSocket] = {}
 
+    def record_audit(
+        action: str,
+        *,
+        user_id: int | None,
+        ok: bool,
+        result: str,
+        params: dict[str, Any] | None = None,
+    ) -> None:
+        if replay_store is None:
+            return
+        try:
+            replay_store.audit(
+                action,
+                telegram_id=user_id,
+                params=params,
+                ok=ok,
+                result=result,
+            )
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("Не удалось записать вход терминала в журнал: %s", exc)
+
     def enrolled_path() -> Path | None:
         if settings.totp_enrolled_file:
             return Path(settings.totp_enrolled_file)
@@ -328,13 +350,22 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         client = request.client.host if request.client else "unknown"
         # Лимит до проверки подписи/TOTP: не даём перебирать и жечь HMAC.
         if not preauth_limiter.allow(client):
+            record_audit(
+                "denied",
+                user_id=None,
+                ok=False,
+                result="терминал: слишком много попыток",
+            )
             raise HTTPException(status_code=429, detail="слишком много попыток")
         origin = request.headers.get("origin", "")
         if settings.public_origin and origin and origin != settings.public_origin:
+            record_audit(
+                "denied", user_id=None, ok=False, result="терминал: чужой Origin"
+            )
             raise HTTPException(status_code=403, detail="чужой Origin")
+        user_id: int | None = None
+        name = ""
         try:
-            user_id = 0
-            name = ""
             if body.init_data:
                 user = validate_init_data(body.init_data, settings.bot_token)
                 user_id = int(user["id"])
@@ -368,9 +399,22 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             ticket = tickets.issue(user_id, root=body.root and settings.allow_root)
             mark_totp_enrolled()
         except AuthError as exc:
+            record_audit(
+                "denied",
+                user_id=user_id,
+                ok=False,
+                result=f"терминал: {exc}",
+            )
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         logger.info(
             "terminal session: user=%s root=%s ip=%s", user_id, body.root, client
+        )
+        record_audit(
+            "login",
+            user_id=user_id,
+            ok=True,
+            result="terminal",
+            params={"app": "terminal", "root": bool(body.root and settings.allow_root)},
         )
         return {
             "ticket": ticket,
