@@ -177,9 +177,46 @@ def test_audit_api_requires_admin_and_rate_limits(
     forged = TestClient(client.app)
     forged.cookies.set("stacksentry_session", issue_cookie(SECRET, 7, 3600))
     assert forged.get("/api/audit").status_code == 401
+    assert forged.get("/api/alerts").status_code == 401
 
     statuses = [client.get("/api/audit").status_code for _ in range(31)]
     assert statuses[-1] == 429
+
+
+def test_alerts_api_summary_and_scrubbing(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    empty = client.get("/api/alerts").json()
+    assert empty["summary"]["critical"] == 0
+    assert empty["states"] == []
+
+    storage.set_alert_state("disk", "critical", changed_at=200.0)
+    storage.set_alert_state("cpu", "warning", changed_at=100.0)
+    storage.mute("cpu", 60)
+    storage.enqueue_alert(
+        state_key="disk",
+        rule="disk",
+        severity="critical",
+        title="Disk full",
+        detail="https://panel/sub?token=abc",
+        resolve="clean up",
+    )
+    row_id = storage.list_outbox()[0]["id"]
+    storage.retry_alert(row_id, "token=abc", 0.0)
+
+    response = client.get("/api/alerts?limit=1")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["summary"]["critical"] == 1
+    assert data["summary"]["warning"] == 1
+    assert data["summary"]["muted"] == 1
+    assert data["summary"]["outbox_errors"] == 1
+    assert data["states"][0]["key"] == "disk"
+    assert len(data["states"]) == 1
+    assert "abc" not in str(data["outbox"])
+    assert "token=***" in str(data["outbox"])
+    assert client.get("/api/alerts?limit=999").status_code == 200
 
 
 def test_cookie_roundtrip_and_tamper() -> None:
@@ -595,6 +632,20 @@ def test_mini_app_has_audit_tab() -> None:
     assert "data-audit-row" in js
     assert "auditRows" in js
     assert "/api/audit?" in js
+
+
+def test_mini_app_has_alerts_tab() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert '["alerts", "Алерты"]' in js
+    assert "function renderAlertsShell()" in js
+    assert "function loadAlerts(" in js
+    assert 'state.active === "alerts"' in js
+    assert "/api/alerts?limit=50" in js
+    assert "renderAlertsBody" in js
     assert "renderServer" in js
     assert "health-ring" in js
     assert "renderTrafficDonut" in js
