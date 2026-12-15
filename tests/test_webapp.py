@@ -15,7 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from stacksentry import __version__
-from stacksentry.models import MonitorSnapshot, PanelHealth, SystemMetrics
+from stacksentry.models import (
+    InboundSummary,
+    MonitorSnapshot,
+    PanelHealth,
+    Subscription,
+    SystemMetrics,
+)
 from stacksentry.settings import ConfigError, Settings, load_settings
 from stacksentry.storage import Storage
 from stacksentry.totp import totp_code
@@ -218,6 +224,41 @@ def test_alerts_api_summary_and_scrubbing(
     assert "abc" not in str(data["outbox"])
     assert "token=***" in str(data["outbox"])
     assert client.get("/api/alerts?limit=999").status_code == 200
+
+
+def test_traffic_api_reports_deltas_growth_and_forecast(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    now = time.time()
+    storage.record_traffic_snapshot(
+        now - 86400,
+        [InboundSummary("main", 443, "vless", True, 2, 100, 200, 1000)],
+        [Subscription("alice@example.com", "main", True, 0, 630, 30, "s", 10, 20)],
+    )
+    storage.record_traffic_snapshot(
+        now,
+        [InboundSummary("main", 443, "vless", True, 2, 150, 350, 1000)],
+        [Subscription("alice@example.com", "main", True, 0, 630, 330, "s", 110, 220)],
+    )
+
+    response = client.get("/api/traffic?hours=48")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["summary"]["delta_up_bytes"] == 50
+    assert data["summary"]["delta_down_bytes"] == 150
+    assert data["summary"]["delta_bytes"] == 200
+    assert data["inbounds"][0]["name"] == "main"
+    assert data["inbounds"][0]["delta_bytes"] == 200
+    alice = data["clients"][0]
+    assert alice["name"] == "alice@example.com"
+    assert alice["parent"] == "main"
+    assert alice["delta_up_bytes"] == 100
+    assert alice["delta_down_bytes"] == 200
+    assert alice["forecast_days"] == 1.0
+    assert alice["growth_percent"] == 1000.0
+    assert data["grew"][0]["name"] == "alice@example.com"
+    assert TestClient(client.app).get("/api/traffic").status_code == 401
 
 
 def test_cookie_roundtrip_and_tamper() -> None:
@@ -911,6 +952,21 @@ def test_mini_app_has_alerts_tab() -> None:
     assert "syncBackButton" in js
     assert "HapticFeedback" in js
     assert "subs-filter" in js
+
+
+def test_mini_app_has_traffic_analytics() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "/api/traffic?hours=48" in js
+    assert "function trafficAnalyticsHtml()" in js
+    assert "function loadTraffic(" in js
+    assert "function formatForecast(" in js
+    assert 'state.active === "traffic"' in js
+    assert "traffic-analytics" in js
+    assert "Кто вырос" in js
 
 
 def test_mini_app_has_update_center() -> None:

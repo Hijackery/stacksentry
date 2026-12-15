@@ -10,7 +10,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from .models import SystemMetrics
+from .models import InboundSummary, Subscription, SystemMetrics
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -25,6 +25,20 @@ CREATE TABLE IF NOT EXISTS samples (
 );
 
 CREATE INDEX IF NOT EXISTS idx_samples_ts ON samples(ts);
+
+CREATE TABLE IF NOT EXISTS traffic_samples (
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    parent TEXT NOT NULL DEFAULT '',
+    up_bytes INTEGER NOT NULL,
+    down_bytes INTEGER NOT NULL,
+    total_bytes INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (ts, kind, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_traffic_ts ON traffic_samples(ts);
 
 CREATE TABLE IF NOT EXISTS alert_state (
     key TEXT PRIMARY KEY,
@@ -318,6 +332,71 @@ class Storage:
                 "SELECT * FROM samples ORDER BY ts DESC LIMIT 1"
             ).fetchone()
             return row
+
+    # -------------------------------------------------------- traffic samples
+
+    def record_traffic_snapshot(
+        self,
+        ts: float,
+        inbounds: list[InboundSummary],
+        subscriptions: list[Subscription],
+    ) -> None:
+        rows: list[tuple[object, ...]] = []
+        for item in inbounds:
+            rows.append(
+                (
+                    ts,
+                    "inbound",
+                    item.remark,
+                    "",
+                    int(item.up_bytes),
+                    int(item.down_bytes),
+                    int(item.total_bytes),
+                    1 if item.enabled else 0,
+                )
+            )
+        for sub in subscriptions:
+            name = sub.email or sub.sub_id
+            if not name:
+                continue
+            up_bytes = int(sub.up_bytes)
+            down_bytes = int(sub.down_bytes)
+            if up_bytes == 0 and down_bytes == 0 and sub.used_bytes > 0:
+                down_bytes = int(sub.used_bytes)
+            rows.append(
+                (
+                    ts,
+                    "client",
+                    name,
+                    sub.inbound_remark,
+                    up_bytes,
+                    down_bytes,
+                    int(sub.total_bytes),
+                    1 if sub.enabled else 0,
+                )
+            )
+        if not rows:
+            return
+        with self._lock:
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO traffic_samples "
+                "(ts, kind, name, parent, up_bytes, down_bytes, "
+                "total_bytes, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+
+    def prune_traffic(self, older_than: float) -> None:
+        with self._lock:
+            self.conn.execute("DELETE FROM traffic_samples WHERE ts < ?", (older_than,))
+
+    def traffic_snapshots(self, since: float) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self.conn.execute(
+                    "SELECT * FROM traffic_samples WHERE ts >= ? ORDER BY ts",
+                    (since,),
+                ).fetchall()
+            )
 
     # ----------------------------------------------------------- alert state
 

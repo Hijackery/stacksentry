@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 
-from stacksentry.models import SystemMetrics
+from stacksentry.models import InboundSummary, Subscription, SystemMetrics
 from stacksentry.storage import Storage
+from stacksentry.traffic import build_traffic_report
 
 
 def make_metrics(cpu: float, mem: float, *, ts: float) -> SystemMetrics:
@@ -135,6 +136,58 @@ def test_audit_filters_and_offset(storage: Storage) -> None:
     page = storage.recent_audit(1, offset=1)
     assert len(page) == 1
     assert page[0]["id"] != storage.recent_audit(1)[0]["id"]
+
+
+def test_traffic_snapshot_is_stored_and_pruned(storage: Storage) -> None:
+    now = time.time()
+    storage.record_traffic_snapshot(
+        now,
+        [InboundSummary("main", 443, "vless", True, 1, 10, 20, 100)],
+        [
+            Subscription("a@example.com", "main", True, 0, 100, 30, "s", 10, 20),
+            Subscription("b@example.com", "main", True, 0, 0, 50),
+        ],
+    )
+    rows = storage.traffic_snapshots(0)
+    by_name = {(row["kind"], row["name"]): row for row in rows}
+    assert by_name[("inbound", "main")]["up_bytes"] == 10
+    assert by_name[("inbound", "main")]["down_bytes"] == 20
+    assert by_name[("client", "a@example.com")]["up_bytes"] == 10
+    assert by_name[("client", "a@example.com")]["down_bytes"] == 20
+    assert by_name[("client", "b@example.com")]["down_bytes"] == 50
+
+    storage.record_traffic_snapshot(
+        now - 10 * 86400,
+        [],
+        [Subscription("old@example.com", "main", True, 0, 0, 1)],
+    )
+    storage.prune_traffic(now - 86400)
+    names = {row["name"] for row in storage.traffic_snapshots(0)}
+    assert names == {"main", "a@example.com", "b@example.com"}
+
+
+def test_traffic_snapshot_used_bytes_fallback_feeds_report(storage: Storage) -> None:
+    start = 1_700_000_000.0
+    storage.record_traffic_snapshot(
+        start,
+        [],
+        [Subscription("legacy@example.com", "main", True, 0, 1000, 100)],
+    )
+    storage.record_traffic_snapshot(
+        start + 86400,
+        [],
+        [Subscription("legacy@example.com", "main", True, 0, 1000, 300)],
+    )
+    report = build_traffic_report(
+        storage.traffic_snapshots(0), now=start + 86400, window_seconds=86400
+    )
+    legacy = report["clients"][0]
+    assert legacy["up_bytes"] == 0
+    assert legacy["down_bytes"] == 300
+    assert legacy["delta_bytes"] == 200
+    assert legacy["daily_bytes"] == 200
+    assert legacy["forecast_days"] == 3.5
+    assert legacy["growth_percent"] == 200.0
 
 
 def test_alert_read_lists(storage: Storage) -> None:

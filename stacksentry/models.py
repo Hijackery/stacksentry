@@ -83,6 +83,8 @@ class Subscription:
     total_bytes: int
     used_bytes: int
     sub_id: str = ""
+    up_bytes: int = 0
+    down_bytes: int = 0
 
     @property
     def is_expired(self) -> bool:
