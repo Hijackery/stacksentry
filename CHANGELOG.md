@@ -16,7 +16,17 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ## [Unreleased]
 
-Пока нет изменений после 1.9.0.
+Пока нет изменений после 1.10.0.
+
+## [1.10.0] (2026-12-15)
+
+### Added
+
+- Сессии терминала: аудит входов/выходов, список активных сессий и принудительное завершение в разделе «Диагностика» Mini App.
+- Подписанный HMAC IPC между webapp и `stacksentry-terminal` (timestamp, nonce, SHA-256 тела, только loopback) и proxy API `/api/terminal/sessions`, `/api/terminal/sessions/terminate`, `/api/terminal/audit` с авторизацией, CSRF, rate-limit, маскированием Telegram ID и очисткой секретов.
+- В терминале добавлены `/api/admin/sessions`, `/api/admin/sessions/terminate`, `/api/admin/audit`; действие `terminal_terminate` пишется в аудит.
+
+Пока нет изменений после 1.10.0.
 
 ## [1.9.0] (2026-12-15)
 

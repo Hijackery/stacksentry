@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import pty
 import signal
@@ -21,6 +22,7 @@ import struct
 import termios
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -40,6 +42,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..storage import Storage
 from ..totp import normalize_totp
+from .admin import (
+    ADMIN_CLOCK_SKEW,
+    ADMIN_MAX_BODY,
+    ADMIN_NONCE_HEADER,
+    ADMIN_SIG_HEADER,
+    ADMIN_TS_HEADER,
+    admin_signing_string,
+)
 from .auth import (
     AuthError,
     RateLimiter,
@@ -68,6 +78,11 @@ class SessionRequest(BaseModel):
     token: str = Field(default="", max_length=512)
     totp: str = Field(default="", max_length=32)
     root: bool = False
+
+
+class AdminTerminateRequest(BaseModel):
+    user_id: int
+    actor_id: int
 
 
 class SetupRequest(BaseModel):
@@ -254,7 +269,17 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     app.state.replay_store = replay_store
     replay = ReplayGuard(ttl=120.0, claim=claim)
     init_replay = ReplayGuard(ttl=360.0, claim=claim)
-    sessions: dict[int, WebSocket] = {}
+
+    @dataclass(slots=True)
+    class ActiveSession:
+        ws: WebSocket
+        user_id: int
+        root: bool
+        opened_at: float
+        client: str
+
+    sessions: dict[int, ActiveSession] = {}
+    admin_replay = ReplayGuard(ttl=ADMIN_CLOCK_SKEW * 2, claim=claim)
 
     def record_audit(
         action: str,
@@ -299,6 +324,136 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             target.chmod(0o600)
         except OSError as exc:
             logger.warning("не удалось сохранить отметку TOTP-настройки: %s", exc)
+
+    async def verify_admin(request: Request) -> bytes:
+        client = request.client.host if request.client else ""
+        if client not in {"127.0.0.1", "::1", "testclient"}:
+            raise HTTPException(status_code=403, detail="только loopback")
+        length = request.headers.get("content-length", "")
+        if length.isdigit() and int(length) > ADMIN_MAX_BODY:
+            raise HTTPException(status_code=413, detail="слишком большой запрос")
+        stamp = request.headers.get(ADMIN_TS_HEADER, "").strip()
+        nonce = request.headers.get(ADMIN_NONCE_HEADER, "").strip()
+        supplied = request.headers.get(ADMIN_SIG_HEADER, "").strip()
+        try:
+            moment = float(stamp)
+        except ValueError as exc:
+            raise HTTPException(status_code=401, detail="неверное время") from exc
+        if not math.isfinite(moment) or abs(time.time() - moment) > ADMIN_CLOCK_SKEW:
+            raise HTTPException(status_code=401, detail="устаревшая подпись")
+        if (
+            not nonce
+            or len(nonce) > 128
+            or any(ord(ch) < 33 or ord(ch) > 126 for ch in nonce)
+        ):
+            raise HTTPException(status_code=401, detail="неверный nonce")
+        body = await request.body()
+        if len(body) > ADMIN_MAX_BODY:
+            raise HTTPException(status_code=413, detail="слишком большой запрос")
+        query = request.url.query
+        path_query = request.url.path + (f"?{query}" if query else "")
+        message = admin_signing_string(request.method, path_query, stamp, nonce, body)
+        expected = hmac.new(
+            settings.bot_token.encode(), message.encode(), hashlib.sha256
+        ).hexdigest()
+        try:
+            matched = hmac.compare_digest(expected.encode(), supplied.encode())
+        except (TypeError, UnicodeError):
+            matched = False
+        if not matched:
+            raise HTTPException(status_code=401, detail="подпись не совпала")
+        if not admin_replay.allow(f"admin:{nonce}"):
+            raise HTTPException(status_code=401, detail="повторный запрос")
+        return body
+
+    @app.get("/api/admin/sessions")
+    async def admin_sessions(request: Request) -> dict[str, Any]:
+        await verify_admin(request)
+        now = time.time()
+        return {
+            "sessions": [
+                {
+                    "user_id": item.user_id,
+                    "root": item.root,
+                    "opened_at": item.opened_at,
+                    "client": item.client,
+                    "age": max(0.0, round(now - item.opened_at, 1)),
+                }
+                for item in sessions.values()
+            ]
+        }
+
+    @app.post("/api/admin/sessions/terminate")
+    async def admin_terminate(request: Request) -> dict[str, Any]:
+        body = await verify_admin(request)
+        try:
+            payload = AdminTerminateRequest.model_validate_json(body or b"{}")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="некорректный запрос") from exc
+        actor_id = payload.actor_id
+        target = payload.user_id
+        if actor_id not in settings.admin_ids:
+            raise HTTPException(status_code=403, detail="не администратор")
+        active = sessions.get(target)
+        if active is None:
+            record_audit(
+                "terminal_terminate",
+                user_id=actor_id,
+                ok=False,
+                result="терминал: сессия не найдена",
+                params={
+                    "app": "terminal",
+                    "actor_id": actor_id,
+                    "target_user_id": target,
+                },
+            )
+            raise HTTPException(status_code=404, detail="сессия не найдена")
+        record_audit(
+            "terminal_terminate",
+            user_id=actor_id,
+            ok=True,
+            result="терминал: сессия завершена",
+            params={
+                "app": "terminal",
+                "actor_id": actor_id,
+                "target_user_id": target,
+            },
+        )
+        with suppress(BaseException):
+            await active.ws.close(code=1000)
+        return {"ok": True, "terminated": True}
+
+    @app.get("/api/admin/audit")
+    async def admin_audit(request: Request, limit: int = 50) -> dict[str, Any]:
+        await verify_admin(request)
+        if replay_store is None:
+            return {"entries": []}
+        limit = max(1, min(limit, 200))
+        try:
+            rows = replay_store.recent_audit(limit)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="аудит недоступен") from exc
+        entries: list[dict[str, Any]] = []
+        for row in rows:
+            raw_params = row["params"]
+            params: Any = raw_params
+            if isinstance(raw_params, str) and raw_params:
+                try:
+                    params = json.loads(raw_params)
+                except ValueError:
+                    params = raw_params
+            entries.append(
+                {
+                    "id": int(row["id"]),
+                    "ts": float(row["ts"]),
+                    "telegram_id": row["telegram_id"],
+                    "action": str(row["action"]),
+                    "ok": bool(row["ok"]),
+                    "params": params,
+                    "result": row["result"],
+                }
+            )
+        return {"entries": entries}
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -481,7 +636,7 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         previous = sessions.get(info.user_id)
         if previous is not None:
             with suppress(BaseException):
-                await previous.close(code=1000)
+                await previous.ws.close(code=1000)
         if len(sessions) >= settings.max_sessions and info.user_id not in sessions:
             record_audit(
                 "denied",
@@ -492,7 +647,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             await ws.close(code=1013)
             return
         await ws.accept()
-        sessions[info.user_id] = ws
+        ws_client = ws.client.host if ws.client else "unknown"
+        active = ActiveSession(
+            ws=ws,
+            user_id=info.user_id,
+            root=info.root,
+            opened_at=time.time(),
+            client=ws_client,
+        )
+        sessions[info.user_id] = active
         record_audit(
             "terminal_open",
             user_id=info.user_id,
@@ -508,7 +671,7 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         except Exception as exc:  # noqa: BLE001 — сессия не должна ронять сервис
             logger.exception("terminal crashed: %s", exc)
         finally:
-            if sessions.get(info.user_id) is ws:
+            if sessions.get(info.user_id) is active:
                 sessions.pop(info.user_id, None)
             record_audit(
                 "terminal_close",
