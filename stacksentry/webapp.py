@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +32,7 @@ from . import __version__
 from .monitor import Monitor
 from .settings import ConfigError, Settings, load_settings
 from .storage import Storage
+from .terminal.admin import sign_admin_request
 from .terminal.auth import RateLimiter, validate_init_data
 from .totp import ReplayGuard, normalize_totp, verify_totp
 from .traffic import build_traffic_report
@@ -50,6 +52,8 @@ from .updates import check_for_update
 COOKIE_NAME = "stacksentry_session"
 STATIC_DIR = Path(__file__).resolve().parent / "webapp_static"
 SESSION_TTLS = (900, 3600, 28800, 86400)
+TERMINAL_ADMIN_BASE = "http://127.0.0.1:8788"
+TERMINAL_HTTP_TIMEOUT = httpx.Timeout(5.0, connect=2.0)
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +144,65 @@ def audit_json(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+_ID_PARAM_KEYS = {"user_id", "target_user_id", "actor_id", "telegram_id"}
+
+
+def _mask_id_params(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): (
+                mask_telegram_id(item)
+                if str(key).lower() in _ID_PARAM_KEYS and item not in (None, "")
+                else _mask_id_params(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_mask_id_params(item) for item in value]
+    return value
+
+
+def terminal_session_id(secret: str, user_id: int) -> str:
+    return hmac.new(
+        secret.encode(), f"terminal:{user_id}".encode(), hashlib.sha256
+    ).hexdigest()[:24]
+
+
+async def terminal_admin_call(
+    method: str,
+    path_query: str,
+    *,
+    secret: str,
+    body: bytes = b"",
+    base_url: str = TERMINAL_ADMIN_BASE,
+) -> Any:
+    headers = sign_admin_request(secret, method, path_query, body=body)
+    headers["Accept"] = "application/json"
+    if body:
+        headers["Content-Type"] = "application/json"
+    try:
+        async with httpx.AsyncClient(
+            base_url=base_url, timeout=TERMINAL_HTTP_TIMEOUT
+        ) as client:
+            response = await client.request(
+                method, path_query, headers=headers, content=body
+            )
+    except (httpx.HTTPError, OSError) as exc:
+        logger.warning("terminal admin request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="терминал недоступен") from exc
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="не найдено")
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail="терминал отклонил запрос")
+    try:
+        payload: Any = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502, detail="некорректный ответ терминала"
+        ) from exc
+    return payload
+
+
 def row_json(row: sqlite3.Row) -> dict[str, Any]:
     return {
         key: scrub_value(row[key])
@@ -157,6 +220,7 @@ class WebAppConfig:
     session_ttl: int
     terminal_origin: str = ""
     bot_state_path: Path | None = None
+    terminal_admin_base: str = TERMINAL_ADMIN_BASE
 
     @classmethod
     def load(cls, env_file: Path | None = None) -> WebAppConfig:
@@ -304,6 +368,10 @@ class SessionTtl(BaseModel):
     ttl: int
 
 
+class TerminalTerminateRequest(BaseModel):
+    id: str = Field(default="", max_length=128)
+
+
 class UpdateCancelRequest(BaseModel):
     id: str = Field(default="", max_length=64)
 
@@ -340,6 +408,7 @@ def create_app(
     logs_limiter = RateLimiter(limit=30, window=60.0)
     history_limiter = RateLimiter(limit=30, window=60.0)
     traffic_limiter = RateLimiter(limit=30, window=60.0)
+    terminal_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -1158,6 +1227,140 @@ def create_app(
                 ) from exc
         rows.sort(key=lambda row: (float(row["ts"]), int(row["id"])), reverse=True)
         return [audit_json(row) for row in rows[offset : offset + limit]]
+
+    @app.get("/api/terminal/sessions")
+    async def terminal_sessions(
+        request: Request, user_id: int = Depends(current_user)
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not terminal_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        if not config.terminal_origin:
+            raise HTTPException(status_code=404, detail="терминал не настроен")
+        payload = await terminal_admin_call(
+            "GET",
+            "/api/admin/sessions",
+            secret=config.settings.telegram_token,
+            base_url=config.terminal_admin_base,
+        )
+        raw = payload.get("sessions", []) if isinstance(payload, dict) else []
+        sessions_out: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                target_id = int(item.get("user_id", 0))
+            except (TypeError, ValueError):
+                continue
+            if target_id <= 0:
+                continue
+            sessions_out.append(
+                {
+                    "id": terminal_session_id(config.secret, target_id),
+                    "telegram_id": mask_telegram_id(target_id),
+                    "root": bool(item.get("root")),
+                    "opened_at": float(item.get("opened_at") or 0.0),
+                    "age": float(item.get("age") or 0.0),
+                    "client": scrub_text(str(item.get("client") or "")),
+                }
+            )
+        return {"sessions": sessions_out, "count": len(sessions_out)}
+
+    @app.post("/api/terminal/sessions/terminate")
+    async def terminal_terminate(
+        request: Request,
+        body: TerminalTerminateRequest,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not terminal_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        if not config.terminal_origin:
+            raise HTTPException(status_code=404, detail="терминал не настроен")
+        origin = request.headers.get("origin", "")
+        if config.public_origin and origin and origin != config.public_origin:
+            raise HTTPException(status_code=403, detail="чужой Origin")
+        opaque = body.id.strip()
+        if not opaque or len(opaque) < 16 or len(opaque) > 64:
+            raise HTTPException(status_code=400, detail="некорректный идентификатор")
+        payload = await terminal_admin_call(
+            "GET",
+            "/api/admin/sessions",
+            secret=config.settings.telegram_token,
+            base_url=config.terminal_admin_base,
+        )
+        raw = payload.get("sessions", []) if isinstance(payload, dict) else []
+        target_id: int | None = None
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                candidate = int(item.get("user_id", 0))
+            except (TypeError, ValueError):
+                continue
+            if candidate > 0 and hmac.compare_digest(
+                terminal_session_id(config.secret, candidate), opaque
+            ):
+                target_id = candidate
+                break
+        if target_id is None:
+            raise HTTPException(status_code=404, detail="сессия не найдена")
+        terminate_body = json.dumps(
+            {"user_id": target_id, "actor_id": user_id},
+            separators=(",", ":"),
+        ).encode()
+        result = await terminal_admin_call(
+            "POST",
+            "/api/admin/sessions/terminate",
+            secret=config.settings.telegram_token,
+            body=terminate_body,
+            base_url=config.terminal_admin_base,
+        )
+        return {"ok": bool(result.get("ok")) if isinstance(result, dict) else True}
+
+    @app.get("/api/terminal/audit")
+    async def terminal_audit(
+        request: Request,
+        limit: int = 50,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not terminal_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        if not config.terminal_origin:
+            raise HTTPException(status_code=404, detail="терминал не настроен")
+        limit = max(1, min(limit, 100))
+        payload = await terminal_admin_call(
+            "GET",
+            f"/api/admin/audit?limit={limit}",
+            secret=config.settings.telegram_token,
+            base_url=config.terminal_admin_base,
+        )
+        raw = payload.get("entries", []) if isinstance(payload, dict) else []
+        entries: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                entry_id = int(item.get("id", 0))
+                ts = float(item.get("ts") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            params = scrub_params(item.get("params"))
+            entries.append(
+                {
+                    "id": entry_id,
+                    "ts": ts,
+                    "telegram_id": mask_telegram_id(item.get("telegram_id")),
+                    "action": scrub_text(str(item.get("action") or "")),
+                    "ok": bool(item.get("ok")),
+                    "params": _mask_id_params(params),
+                    "result": scrub_text(str(item["result"]))
+                    if item.get("result")
+                    else None,
+                }
+            )
+        return {"entries": entries, "count": len(entries)}
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def index() -> HTMLResponse:

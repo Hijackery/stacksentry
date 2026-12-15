@@ -106,6 +106,12 @@
     subsSort: "usage",
     subsFilter: "all",
     diagnostics: null,
+    terminalAdmin: null,
+    terminalAdminAt: 0,
+    terminalAdminLoading: false,
+    terminalAdminError: "",
+    terminalAdminToken: 0,
+    terminalTerminating: "",
     timer: null,
   };
 
@@ -220,6 +226,9 @@
     "Данные появятся после первого сбора с панели.": "Data appears after the first panel collection.",
     "Не удалось загрузить аналитику трафика": "Could not load traffic analytics",
     "Суточный темп": "Daily rate", "Аналитика недоступна": "Analytics unavailable",
+    "Терминал сервера": "Server terminal", "Активные сессии": "Active sessions",
+    "Журнал терминала": "Terminal audit", "Сессия терминала завершена": "Terminal session terminated",
+    "Завершить": "Terminate", "Завершить терминальную сессию?": "Terminate terminal session?",
   };
 
   function t(ru, en) {
@@ -961,7 +970,133 @@
         ${row("TLS verify", diagBool(d.panel_verify_tls))}
         ${row(t("Проверка обновлений", "Update check"), `${Math.round(Number(d.update_check_interval || 0) / 3600)} ч`)}
       </div></section>`,
+      state.terminalOrigin ? renderTerminalAdminCard() : "",
     ].join("");
+  }
+
+  function renderTerminalAdminCard() {
+    return `<section class="card">
+      <div class="card-head"><h2>${t("Терминал сервера", "Server terminal")}</h2><button class="link-button" type="button" data-refresh-terminal${state.terminalAdminLoading ? " disabled" : ""}>${state.terminalAdminLoading ? t("Обновляю…", "Refreshing…") : t("Обновить", "Refresh")}</button></div>
+      <div id="terminal-admin-body">${terminalAdminBodyHtml()}</div>
+    </section>`;
+  }
+
+  function terminalAdminBodyHtml() {
+    const data = state.terminalAdmin;
+    if (state.terminalAdminLoading && !data) {
+      return `<div class="hint">${t("Загрузка…", "Loading…")}</div>`;
+    }
+    if (state.terminalAdminError && !data) {
+      return emptyState(
+        t("Терминал недоступен", "Terminal unavailable"),
+        state.terminalAdminError,
+        `<button class="primary" type="button" data-refresh-terminal>${t("Повторить", "Retry")}</button>`,
+      );
+    }
+    const sessions = (data && Array.isArray(data.sessions)) ? data.sessions : [];
+    const audit = (data && Array.isArray(data.audit)) ? data.audit : [];
+    const sessionRows = sessions.length ? sessions.map((item) => {
+      const id = String(item.id || "");
+      const opened = auditTime(item.opened_at);
+      const age = Number(item.age || 0);
+      return `<div class="list-row">
+        <span class="dot ${item.root ? "warn" : "ok"}"></span>
+        <div class="row-main">
+          <span class="row-title">${esc(item.telegram_id || "—")}${item.root ? ` · ${esc(t("root", "root"))}` : ""}</span>
+          <span class="row-sub">${esc(t("Открыта", "Opened"))} ${esc(opened)} · ${esc(item.client || "—")}${age > 0 ? ` · ${Math.round(age)} ${esc(t("сек", "s"))}` : ""}</span>
+        </div>
+        <button class="ghost" type="button" data-terminate-session="${esc(id)}"${state.terminalTerminating === id ? " disabled" : ""}>${state.terminalTerminating === id ? t("Завершаю…", "Terminating…") : t("Завершить", "Terminate")}</button>
+      </div>`;
+    }).join("") : `<p class="hint">${t("Активных сессий нет.", "No active sessions.")}</p>`;
+    const auditRowsHtml = audit.length ? audit.map((item) => {
+      const subline = [item.telegram_id || "—", item.result ? auditPreview(item.result) : ""]
+        .filter(Boolean)
+        .join(" · ");
+      return `<div class="list-row">
+        <span class="dot ${item.ok ? "ok" : "bad"}"></span>
+        <div class="row-main">
+          <span class="row-title">${esc(auditActionLabel(item.action))}</span>
+          <span class="row-sub">${esc(subline)}</span>
+        </div>
+        <span class="chip ${item.ok ? "ok" : "bad"}">${esc(auditTime(item.ts))}</span>
+      </div>`;
+    }).join("") : `<p class="hint">${t("Записей терминала нет.", "No terminal entries.")}</p>`;
+    return `${state.terminalAdminError && data ? `<p class="hint">${esc(state.terminalAdminError)}</p>` : ""}
+      <h3>${t("Активные сессии", "Active sessions")}</h3>
+      <div class="list">${sessionRows}</div>
+      <h3>${t("Журнал терминала", "Terminal audit")}</h3>
+      <div class="list">${auditRowsHtml}</div>`;
+  }
+
+  function renderTerminalAdminBody() {
+    const body = $("terminal-admin-body");
+    if (!body) return;
+    body.innerHTML = terminalAdminBodyHtml();
+    const refresh = view.querySelector("[data-refresh-terminal]");
+    if (refresh && state.terminalAdminLoading) refresh.disabled = true;
+  }
+
+  async function loadTerminalAdmin(force = false) {
+    if (!state.terminalOrigin || state.terminalAdminLoading) return;
+    if (!force && state.terminalAdmin && Date.now() - state.terminalAdminAt < 15000) return;
+    state.terminalAdminLoading = true;
+    const token = ++state.terminalAdminToken;
+    renderTerminalAdminBody();
+    try {
+      const [sessionsPayload, auditPayload] = await Promise.all([
+        api("/api/terminal/sessions"),
+        api("/api/terminal/audit?limit=20"),
+      ]);
+      if (token !== state.terminalAdminToken || state.active !== "diag") return;
+      state.terminalAdmin = {
+        sessions: (sessionsPayload && sessionsPayload.sessions) || [],
+        audit: (auditPayload && auditPayload.entries) || [],
+      };
+      state.terminalAdminError = "";
+      state.terminalAdminAt = Date.now();
+    } catch (error) {
+      if (token !== state.terminalAdminToken || state.active !== "diag") return;
+      state.terminalAdminError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Терминал недоступен", "Terminal unavailable"));
+    } finally {
+      if (token === state.terminalAdminToken) {
+        state.terminalAdminLoading = false;
+        renderTerminalAdminBody();
+      }
+    }
+  }
+
+  function terminateTerminalSession(id) {
+    if (!id || state.terminalTerminating) return;
+    const question = t("Завершить терминальную сессию?", "Terminate terminal session?");
+    const proceed = () => { doTerminateTerminalSession(id); };
+    if (tg && typeof tg.showConfirm === "function") {
+      tg.showConfirm(question, (confirmed) => { if (confirmed) proceed(); });
+    } else if (window.confirm(question)) {
+      proceed();
+    }
+  }
+
+  async function doTerminateTerminalSession(id) {
+    if (!id || state.terminalTerminating) return;
+    state.terminalTerminating = String(id);
+    renderTerminalAdminBody();
+    try {
+      await api("/api/terminal/sessions/terminate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      showToast(t("Сессия терминала завершена", "Terminal session terminated"));
+      state.terminalAdminAt = 0;
+      await loadTerminalAdmin(true);
+    } catch (error) {
+      showToast(error.message || t("Не удалось завершить сессию", "Could not terminate session"));
+    } finally {
+      state.terminalTerminating = "";
+      renderTerminalAdminBody();
+    }
   }
 
   function renderMaintenance() {
@@ -2116,7 +2251,7 @@
     }
     else if (state.active === "subs") renderSubs();
     else if (state.active === "maintenance") view.innerHTML = renderMaintenance();
-    else if (state.active === "diag") view.innerHTML = renderDiagnostics();
+    else if (state.active === "diag") { view.innerHTML = renderDiagnostics(); if (state.terminalOrigin) setTimeout(() => loadTerminalAdmin(false), 0); }
     else if (state.active === "audit") {
       view.innerHTML = renderAuditShell();
       await loadAudit(state.auditRows.length === 0);
@@ -2505,6 +2640,15 @@
     const auditRowButton = event.target.closest("[data-audit-row]");
     if (auditRowButton) {
       openDetail("audit", Number(auditRowButton.dataset.auditRow));
+      return;
+    }
+    if (event.target.closest("[data-refresh-terminal]")) {
+      loadTerminalAdmin(true);
+      return;
+    }
+    const terminateSession = event.target.closest("[data-terminate-session]");
+    if (terminateSession) {
+      terminateTerminalSession(terminateSession.dataset.terminateSession || "");
       return;
     }
     const logs = event.target.closest("[data-service-logs]");
