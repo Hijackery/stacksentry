@@ -85,6 +85,9 @@
     loading: false,
     historyHours: 24,
     historyToken: 0,
+    trafficData: null,
+    trafficError: "",
+    trafficToken: 0,
     auditFilter: "all",
     auditAction: "",
     auditOffset: 0,
@@ -209,6 +212,14 @@
     "Отменить запрос на обновление?": "Cancel the update request?",
     "Запрос обновления отменён": "Update request cancelled",
     "Не удалось отменить запрос": "Could not cancel the request",
+    "Динамика за 24 ч": "24h dynamics", "Кто вырос": "Who grew",
+    "Inbound'ы за 24 ч": "Inbounds over 24h", "Клиенты за 24 ч": "Clients over 24h",
+    "Прогноз": "Forecast", "Δ за 24 ч": "Δ over 24h", "Рост": "Growth",
+    "исчерпан": "depleted", "дн.": "days",
+    "Нет данных о трафике": "No traffic data",
+    "Данные появятся после первого сбора с панели.": "Data appears after the first panel collection.",
+    "Не удалось загрузить аналитику трафика": "Could not load traffic analytics",
+    "Суточный темп": "Daily rate", "Аналитика недоступна": "Analytics unavailable",
   };
 
   function t(ru, en) {
@@ -1137,6 +1148,77 @@
       <div class="donut-wrap"><svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Распределение трафика по inbound">${circles}</svg><div class="donut-legend">${legend}</div></div></section>`;
   }
 
+  function formatForecast(days) {
+    if (days == null) return "—";
+    if (Number(days) <= 0) return t("исчерпан", "depleted");
+    return `~${Math.ceil(Number(days))} ${t("дн.", "days")}`;
+  }
+
+  function trafficAnalyticsHtml() {
+    if (state.trafficError) {
+      return emptyState(
+        t("Не удалось загрузить аналитику трафика", "Could not load traffic analytics"),
+        state.trafficError,
+        `<button class="primary" type="button" data-retry>${t("Повторить", "Retry")}</button>`,
+      );
+    }
+    const data = state.trafficData;
+    if (!data) {
+      return '<div class="skeleton-stack"><div class="skeleton-card"></div><div class="skeleton-card"></div></div>';
+    }
+    if (!(data.inbounds || []).length && !(data.clients || []).length) {
+      return emptyState(
+        t("Нет данных о трафике", "No traffic data"),
+        t("Данные появятся после первого сбора с панели.", "Data appears after the first panel collection."),
+      );
+    }
+    const s = data.summary || {};
+    const itemRow = (item, withParent) => `<div class="list-row">
+      <span class="dot ${item.enabled ? "ok" : "warn"}"></span>
+      <div class="row-main">
+        <span class="row-title">${esc(withParent && item.parent ? `${item.name} · ${item.parent}` : item.name)}</span>
+        <span class="row-sub">↑ ${fmtBytes(item.up_bytes)} · ↓ ${fmtBytes(item.down_bytes)} · ${t("Δ за 24 ч", "Δ over 24h")} ${fmtBytes(item.delta_bytes)}${item.growth_percent != null ? ` · ${t("Рост", "Growth")} ${Number(item.growth_percent).toFixed(1)}%` : ""}</span>
+      </div>
+      <span class="row-meta">${t("Прогноз", "Forecast")}: ${esc(formatForecast(item.forecast_days))}</span>
+    </div>`;
+    const inbounds = (data.inbounds || []).map((item) => itemRow(item, false)).join("");
+    const clients = (data.clients || []).slice(0, 10).map((item) => itemRow(item, true)).join("");
+    const grew = (data.grew || []).map((item) => itemRow(item, true)).join("");
+    return `<section class="card">
+        <div class="card-head"><h2>${t("Динамика за 24 ч", "24h dynamics")}</h2><span class="chip">${esc(`${data.span_hours || 0} ${t("ч", "h")}`)}</span></div>
+        <div class="kv">
+          <div class="kv-row"><span>↑ / ↓</span><strong>${fmtBytes(s.up_bytes)} / ${fmtBytes(s.down_bytes)}</strong></div>
+          <div class="kv-row"><span>${t("Δ за 24 ч", "Δ over 24h")}</span><strong>+${fmtBytes(s.delta_bytes)} (↑ ${fmtBytes(s.delta_up_bytes)} · ↓ ${fmtBytes(s.delta_down_bytes)})</strong></div>
+          <div class="kv-row"><span>${t("Суточный темп", "Daily rate")}</span><strong>${fmtBytes(s.daily_bytes)}</strong></div>
+        </div>
+      </section>
+      <section class="card"><div class="card-head"><h2>${t("Inbound'ы за 24 ч", "Inbounds over 24h")}</h2><span class="chip">${(data.inbounds || []).length}</span></div><div class="list">${inbounds || `<div class="hint">${t("Нет данных", "No data")}</div>`}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Кто вырос", "Who grew")}</h2><span class="chip">${(data.grew || []).length}</span></div><div class="list">${grew || `<div class="hint">${t("Нет данных", "No data")}</div>`}</div></section>
+      <section class="card"><div class="card-head"><h2>${t("Клиенты за 24 ч", "Clients over 24h")}</h2><span class="chip">${(data.clients || []).length}</span></div><div class="list">${clients || `<div class="hint">${t("Нет данных", "No data")}</div>`}</div></section>`;
+  }
+
+  function renderTrafficAnalyticsBody() {
+    const box = $("traffic-analytics");
+    if (!box) return;
+    box.innerHTML = trafficAnalyticsHtml();
+  }
+
+  async function loadTraffic() {
+    const token = ++state.trafficToken;
+    try {
+      const data = await api("/api/traffic?hours=48");
+      if (token !== state.trafficToken || state.active !== "traffic") return;
+      state.trafficData = data;
+      state.trafficError = "";
+    } catch (error) {
+      if (token !== state.trafficToken || state.active !== "traffic") return;
+      state.trafficError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Аналитика недоступна", "Analytics unavailable"));
+    }
+    renderTrafficAnalyticsBody();
+  }
+
   function renderTraffic() {
     const s = state.snapshot;
     const inbounds = s.inbounds || [];
@@ -1168,6 +1250,7 @@
       </div>`,
       inboundsBlock,
       renderTrafficDonut(inbounds),
+      `<div id="traffic-analytics">${trafficAnalyticsHtml()}</div>`,
       `<section class="card">
         <div class="card-head"><h2>Топ клиентов</h2><span class="chip">${top.length}</span></div>
         <div class="list">${topRows}</div>
@@ -2027,7 +2110,10 @@
     else if (state.active === "server") view.innerHTML = renderServer();
     else if (state.active === "services") view.innerHTML = renderServices();
     else if (state.active === "panel") view.innerHTML = renderPanel();
-    else if (state.active === "traffic") view.innerHTML = renderTraffic();
+    else if (state.active === "traffic") {
+      view.innerHTML = renderTraffic();
+      await loadTraffic();
+    }
     else if (state.active === "subs") renderSubs();
     else if (state.active === "maintenance") view.innerHTML = renderMaintenance();
     else if (state.active === "diag") view.innerHTML = renderDiagnostics();

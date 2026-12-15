@@ -243,6 +243,11 @@ def test_collect_turns_inbound_into_subscriptions() -> None:
     # У клиента без лимита трафик берём с уровня inbound.
     fallback = next(item for item in subs if item.email == "b@example.com")
     assert fallback.used_bytes == 30
+    assert fallback.up_bytes == 10
+    assert fallback.down_bytes == 20
+    split = next(item for item in subs if item.email == "a@example.com")
+    assert split.up_bytes == 1
+    assert split.down_bytes == 2
 
 
 def test_collect_survives_malformed_payload() -> None:

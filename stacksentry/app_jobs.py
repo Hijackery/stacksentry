@@ -830,6 +830,21 @@ class JobsMixin(BotBase):
             except sqlite3.Error as exc:
                 logger.warning("Не удалось записать метрики в базу: %s", exc)
 
+        if snapshot.inbounds or snapshot.subscriptions:
+            try:
+                await asyncio.to_thread(
+                    self.storage.record_traffic_snapshot,
+                    time.time(),
+                    snapshot.inbounds,
+                    snapshot.subscriptions,
+                )
+                await asyncio.to_thread(
+                    self.storage.prune_traffic,
+                    time.time() - SAMPLE_RETENTION_DAYS * 86400,
+                )
+            except sqlite3.Error as exc:
+                logger.warning("Не удалось записать трафик в базу: %s", exc)
+
         findings = self.engine.evaluate(snapshot)
         await self._maybe_morning_digest(snapshot)
         await self._heartbeat()
@@ -855,6 +870,9 @@ class JobsMixin(BotBase):
     async def job_prune(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
         await asyncio.to_thread(
             self.storage.prune_samples, time.time() - SAMPLE_RETENTION_DAYS * 86400
+        )
+        await asyncio.to_thread(
+            self.storage.prune_traffic, time.time() - SAMPLE_RETENTION_DAYS * 86400
         )
         await asyncio.to_thread(self.storage.prune_audit, time.time() - 90 * 86400)
         await asyncio.to_thread(

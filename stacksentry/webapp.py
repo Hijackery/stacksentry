@@ -33,6 +33,7 @@ from .settings import ConfigError, Settings, load_settings
 from .storage import Storage
 from .terminal.auth import RateLimiter, validate_init_data
 from .totp import ReplayGuard, normalize_totp, verify_totp
+from .traffic import build_traffic_report
 from .update_spool import (
     cancel_request,
     list_requests,
@@ -338,6 +339,7 @@ def create_app(
     update_limiter = RateLimiter(limit=30, window=60.0)
     logs_limiter = RateLimiter(limit=30, window=60.0)
     history_limiter = RateLimiter(limit=30, window=60.0)
+    traffic_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -1053,6 +1055,26 @@ def create_app(
             analytics.get_series, time.time() - hours * 3600, hours
         )
         return [dict(row) for row in rows]
+
+    @app.get("/api/traffic")
+    async def traffic_report(
+        request: Request,
+        hours: int = 48,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not traffic_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        hours = max(24, min(hours, 720))
+        try:
+            rows = await asyncio.to_thread(
+                analytics.traffic_snapshots, time.time() - hours * 3600
+            )
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(
+                status_code=503, detail="аналитика трафика недоступна"
+            ) from exc
+        return build_traffic_report(rows, window_seconds=86400)
 
     @app.get("/api/alerts")
     async def alerts(

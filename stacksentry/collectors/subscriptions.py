@@ -68,7 +68,7 @@ class SubscriptionCollector:
             summary, clients = parse_inbound(raw)
             # Per-client трафик лежит не в settings.clients, а в clientStats.
             # Без него у клиентов с лимитом всегда было бы used=0.
-            stats_used: dict[str, int] = {}
+            stats_split: dict[str, tuple[int, int]] = {}
             raw_stats = raw.get("clientStats")
             if isinstance(raw_stats, list):
                 for stat in raw_stats:
@@ -76,8 +76,10 @@ class SubscriptionCollector:
                         continue
                     stat_email = str(stat.get("email", ""))
                     if stat_email:
-                        stats_used[stat_email] = stats_used.get(stat_email, 0) + (
-                            _as_int(stat.get("up")) + _as_int(stat.get("down"))
+                        prev_up, prev_down = stats_split.get(stat_email, (0, 0))
+                        stats_split[stat_email] = (
+                            prev_up + _as_int(stat.get("up")),
+                            prev_down + _as_int(stat.get("down")),
                         )
             summaries.append(
                 InboundSummary(
@@ -93,7 +95,7 @@ class SubscriptionCollector:
             )
             for client in clients:
                 email = str(client.get("email", ""))
-                sub = _to_subscription(summary, client, stats_used.get(email))
+                sub = _to_subscription(summary, client, stats_split.get(email))
                 # Один клиент может быть привязан к нескольким inbound'ам:
                 # суммируем трафик и не показываем его дважды.
                 key = sub.sub_id or sub.email or f"{summary['remark']}:{len(merged)}"
@@ -160,25 +162,32 @@ def _merge_subscriptions(left: Subscription, right: Subscription) -> Subscriptio
         expiry_time_ms=min(expiries) if expiries else 0,
         total_bytes=max(left.total_bytes, right.total_bytes),
         used_bytes=left.used_bytes + right.used_bytes,
+        up_bytes=left.up_bytes + right.up_bytes,
+        down_bytes=left.down_bytes + right.down_bytes,
     )
 
 
 def _to_subscription(
     summary: dict[str, Any],
     client: dict[str, Any],
-    stats_used: int | None = None,
+    stats: tuple[int, int] | None = None,
 ) -> Subscription:
     # В 3X-UI поле называется totalGB, но содержит БАЙТЫ (фронтенд делит на
     # 1024**3 только для показа). Раньше бот умножал его ещё раз — лимит и
     # «трафик исчерпан» становились недостижимыми.
     total_bytes = _as_int(client.get("totalGB"))
-    if stats_used is not None:
-        used = stats_used
+    if stats is not None:
+        up_bytes, down_bytes = stats
+        used = up_bytes + down_bytes
     else:
-        used = _as_int(client.get("up")) + _as_int(client.get("down"))
+        up_bytes = _as_int(client.get("up"))
+        down_bytes = _as_int(client.get("down"))
+        used = up_bytes + down_bytes
         if used == 0 and total_bytes == 0:
             # Некоторые версии панели хранят трафик только на уровне inbound.
-            used = _as_int(summary.get("up")) + _as_int(summary.get("down"))
+            up_bytes = _as_int(summary.get("up"))
+            down_bytes = _as_int(summary.get("down"))
+            used = up_bytes + down_bytes
     return Subscription(
         email=str(client.get("email", "")),
         inbound_remark=summary["remark"],
@@ -187,6 +196,8 @@ def _to_subscription(
         total_bytes=total_bytes,
         used_bytes=used,
         sub_id=str(client.get("subId", "")),
+        up_bytes=up_bytes,
+        down_bytes=down_bytes,
     )
 
 
