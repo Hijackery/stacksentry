@@ -46,6 +46,16 @@
     } catch (_) { /* не критично */ }
   }
 
+  const THEME_VALUES = ["light", "dark", "black"];
+  function readThemePreference() {
+    try {
+      const saved = localStorage.getItem("stacksentry.theme") || "";
+      return THEME_VALUES.includes(saved) ? saved : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
   const requestedTab = hash.get("tab") || "overview";
   const initialTab = BASE_TABS.some(([key]) => key === requestedTab)
     ? requestedTab
@@ -56,6 +66,7 @@
     snapshot: null,
     version: "",
     lang: (() => { try { return localStorage.getItem("stacksentry.lang") || ""; } catch (_) { return ""; } })(),
+    theme: readThemePreference(),
     sessionInfo: null,
     sessionSaving: false,
     csrf: "",
@@ -264,33 +275,80 @@
     if (button) button.textContent = state.lang === "en" ? "EN" : "RU";
   }
 
-  const UNAVAILABLE = {
-    metrics: "метрики", services: "службы", panel: "панель", subs: "подписки",
+  const TG_THEME_VARS = {
+    bg_color: "--tg-theme-bg-color",
+    text_color: "--tg-theme-text-color",
+    hint_color: "--tg-theme-hint-color",
+    button_color: "--tg-theme-button-color",
+    button_text_color: "--tg-theme-button-text-color",
+    secondary_bg_color: "--tg-theme-secondary-bg-color",
+    link_color: "--tg-theme-link-color",
   };
 
-  function applyTheme() {
+  function telegramScheme() {
     const scheme = hash.get("tgWebAppColorScheme") || (tg && tg.colorScheme);
-    if (scheme === "light" || scheme === "dark") {
-      document.documentElement.dataset.theme = scheme;
+    if (scheme === "light" || scheme === "dark") return scheme;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
+  }
+
+  function currentTheme() {
+    if (THEME_VALUES.includes(state.theme)) return state.theme;
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  }
+
+  function themeLabel(theme) {
+    if (theme === "light") return t("светлая", "light");
+    if (theme === "black") return t("чёрная", "black");
+    return t("тёмная", "dark");
+  }
+
+  function updateThemeButton() {
+    const button = $("theme");
+    if (!button) return;
+    const theme = currentTheme();
+    button.dataset.theme = theme;
+    const label = `${t("Тема", "Theme")}: ${themeLabel(theme)}`;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  function applyTheme() {
+    const root = document.documentElement;
+    const explicit = THEME_VALUES.includes(state.theme) ? state.theme : "";
+    const scheme = telegramScheme();
+    const theme = explicit || scheme;
+    root.setAttribute("data-theme", theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", theme === "light" ? "#f5f7fa" : theme === "black" ? "#000000" : "#0b1118");
     }
-    let theme = tg && tg.themeParams ? tg.themeParams : null;
+    if (explicit) {
+      for (const variable of Object.values(TG_THEME_VARS)) root.style.removeProperty(variable);
+      updateThemeButton();
+      return;
+    }
+    let params = tg && tg.themeParams ? tg.themeParams : null;
     const raw = hash.get("tgWebAppThemeParams");
     if (raw) {
-      try { theme = JSON.parse(decodeURIComponent(raw)); } catch (_) { /* тема не критична */ }
+      try { params = JSON.parse(decodeURIComponent(raw)); } catch (_) { /* тема не критична */ }
     }
-    if (!theme) return;
-    const map = {
-      bg_color: "--tg-theme-bg-color",
-      text_color: "--tg-theme-text-color",
-      hint_color: "--tg-theme-hint-color",
-      button_color: "--tg-theme-button-color",
-      button_text_color: "--tg-theme-button-text-color",
-      secondary_bg_color: "--tg-theme-secondary-bg-color",
-      link_color: "--tg-theme-link-color",
-    };
-    for (const [key, variable] of Object.entries(map)) {
-      if (theme[key]) document.documentElement.style.setProperty(variable, theme[key]);
+    if (params) {
+      for (const [key, variable] of Object.entries(TG_THEME_VARS)) {
+        if (params[key]) root.style.setProperty(variable, params[key]);
+      }
     }
+    updateThemeButton();
+  }
+
+  function cycleTheme() {
+    const order = ["light", "dark", "black"];
+    const next = order[(order.indexOf(currentTheme()) + 1) % order.length];
+    state.theme = next;
+    try { localStorage.setItem("stacksentry.theme", next); } catch (_) { /* ignore */ }
+    applyTheme();
+    showToast(`${t("Тема", "Theme")}: ${themeLabel(next)}`);
   }
 
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => (
@@ -1811,40 +1869,125 @@
     return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
   }
 
+  function auditClock(ts) {
+    const date = new Date(Number(ts) * 1000);
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleTimeString("ru-RU", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+
+  function localDayKey(date) {
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
+  function auditDayKey(ts) {
+    const date = new Date(Number(ts) * 1000);
+    return Number.isNaN(date.getTime()) ? "unknown" : localDayKey(date);
+  }
+
+  function auditDayLabel(key) {
+    if (key === "unknown") return "—";
+    const now = new Date();
+    if (key === localDayKey(now)) return t("Сегодня", "Today");
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (key === localDayKey(yesterday)) return t("Вчера", "Yesterday");
+    const [year, month, day] = String(key).split("-");
+    return `${day}.${month}.${year}`;
+  }
+
   function auditActionLabel(action) {
-    if (action === "denied") return t("Отказ", "Denied");
-    if (action === "login") return t("Вход", "Sign in");
-    return action || "—";
+    const labels = {
+      denied: t("Отказ", "Denied"),
+      login: t("Вход", "Sign in"),
+      logout: t("Выход", "Sign out"),
+      restart_service: t("Перезапуск сервиса", "Service restart"),
+      restart_xray: t("Перезапуск ядра", "Core restart"),
+      apt_update: t("Обновление списков пакетов", "Package lists update"),
+      apt_upgrade: t("Обновление системы", "System upgrade"),
+      apt_upgrade_phased: t("Phased-обновление", "Phased upgrade"),
+      dist_upgrade: t("Проверка релиз-обновления", "Release upgrade check"),
+      release_upgrade: t("Релиз-обновление ОС", "OS release upgrade"),
+      reboot: t("Перезагрузка сервера", "Server reboot"),
+      run_command: t("Команда на сервере", "Server command"),
+      journal: t("Чтение журнала", "Journal read"),
+      update_bot: t("Обновление StackSentry", "StackSentry update"),
+      update_cancel: t("Отмена обновления", "Update cancelled"),
+      webupdate_cancel: t("Отмена веб-обновления", "Web update cancelled"),
+      terminal_open: t("Терминал открыт", "Terminal opened"),
+      terminal_close: t("Терминал закрыт", "Terminal closed"),
+      terminal_terminate: t("Терминал завершён", "Terminal terminated"),
+      installer_selfcheck: t("Самопроверка установки", "Install self-check"),
+    };
+    if (labels[action]) return labels[action];
+    return String(action || "—").replace(/_/g, " ");
+  }
+
+  function auditRowSummary(row) {
+    const actor = row.telegram_id && row.telegram_id !== "—"
+      ? String(row.telegram_id)
+      : t("система", "system");
+    const result = String(row.result || "").trim();
+    const detail = result && result.toLowerCase() !== "ok" ? auditPreview(result, 110) : "";
+    return [actor, detail].filter(Boolean).join(" · ");
+  }
+
+  function renderAuditSummary() {
+    const el = $("audit-summary");
+    if (!el) return;
+    const rows = state.auditRows || [];
+    if (!rows.length) {
+      el.textContent = state.auditError
+        ? t("Журнал недоступен", "Journal unavailable")
+        : t("Записей нет", "No entries");
+      return;
+    }
+    const denied = rows.filter((row) => !row.ok).length;
+    const stale = state.auditError ? ` · ${t("ошибка обновления", "refresh error")}` : "";
+    el.textContent = `${t("Показано", "Showing")} ${rows.length} · ${t("отказов", "denials")} ${denied}${stale}`;
   }
 
   function renderAuditShell() {
     const filters = [["all", t("Все", "All")], ["denied", t("Отказы", "Denials")], ["actions", t("Действия", "Actions")]]
-      .map(([key, label]) => `<button type="button" data-audit-filter="${key}" class="${state.auditFilter === key ? "active" : ""}">${esc(label)}</button>`)
+      .map(([key, label]) => `<button type="button" data-audit-filter="${key}" class="${state.auditFilter === key ? "active" : ""}" aria-pressed="${state.auditFilter === key}">${esc(label)}</button>`)
       .join("");
-    return `${renderHero(
-      "ok",
-      t("Аудит и безопасность", "Audit and security"),
-      t("Последние действия и отказы. ID скрыты, секреты вычищены.", "Recent actions and denials. IDs masked, secrets scrubbed."),
-      true,
-    )}
-      <div class="search"><label class="sr-only" for="audit-action">${t("Фильтр по действию", "Filter by action")}</label><input id="audit-action" type="search" placeholder="${t("Фильтр по действию", "Filter by action")}" autocomplete="off" value="${esc(state.auditAction)}"></div>
-      <div class="segmented" role="group" aria-label="${esc(t("Фильтр аудита", "Audit filter"))}">${filters}</div>
+    return `<div class="page-head">
+        <div>
+          <h1>${t("Аудит и безопасность", "Audit and security")}</h1>
+          <p>${t("Действия администраторов и отказы. Telegram ID скрыты, секреты вычищены.", "Administrator actions and denials. Telegram IDs masked, secrets scrubbed.")}</p>
+        </div>
+      </div>
+      <section class="card audit-panel">
+        <div class="audit-toolbar">
+          <div class="search"><label class="sr-only" for="audit-action">${t("Фильтр по действию", "Filter by action")}</label><input id="audit-action" type="search" placeholder="${t("Фильтр по действию", "Filter by action")}" autocomplete="off" value="${esc(state.auditAction)}"></div>
+          <div class="segmented" role="group" aria-label="${esc(t("Фильтр аудита", "Audit filter"))}">${filters}</div>
+        </div>
+        <div class="audit-meta-line">
+          <span id="audit-summary" role="status" aria-live="polite">${t("Загрузка журнала…", "Loading journal…")}</span>
+          <button class="link-button" type="button" data-audit-refresh>${t("Обновить", "Refresh")}</button>
+        </div>
+      </section>
       <div id="audit-body" class="skeleton-stack" aria-busy="true">
         <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
       </div>`;
   }
 
   function auditRow(row) {
-    const subline = [row.telegram_id || "—", row.result ? auditPreview(row.result) : ""]
-      .filter(Boolean)
-      .join(" · ");
-    return `<button class="list-row clickable" type="button" data-audit-row="${Number(row.id)}">
-      <span class="dot ${row.ok ? "ok" : "bad"}"></span>
-      <div class="row-main">
-        <span class="row-title">${esc(auditActionLabel(row.action))}</span>
-        <span class="row-sub">${esc(subline)}</span>
-      </div>
-      <span class="chip ${row.ok ? "ok" : "bad"}">${esc(auditTime(row.ts))}</span>
+    const ok = Boolean(row.ok);
+    const label = auditActionLabel(row.action);
+    const clock = auditClock(row.ts);
+    return `<button class="audit-row" type="button" data-audit-row="${Number(row.id)}" aria-label="${esc(`${label}, ${clock}`)}">
+      <span class="audit-status ${ok ? "ok" : "bad"}" aria-hidden="true"></span>
+      <span class="audit-main">
+        <span class="audit-title">${esc(label)}</span>
+        <span class="audit-sub">${esc(auditRowSummary(row))}</span>
+      </span>
+      <span class="audit-side">
+        <time class="audit-clock">${esc(clock)}</time>
+        <span class="chevron" aria-hidden="true">›</span>
+      </span>
     </button>`;
   }
 
@@ -1852,6 +1995,7 @@
     const body = $("audit-body");
     if (!body) return;
     body.removeAttribute("aria-busy");
+    renderAuditSummary();
     if (state.auditError && !state.auditRows.length) {
       body.className = "";
       body.innerHTML = emptyState(
@@ -1869,11 +2013,25 @@
       );
       return;
     }
+    const groups = [];
+    for (const row of state.auditRows) {
+      const key = auditDayKey(row.ts);
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        group = { key, label: auditDayLabel(key), rows: [] };
+        groups.push(group);
+      }
+      group.rows.push(row);
+    }
+    const content = groups.map((group) => `<section class="audit-day">
+      <div class="audit-day-label">${esc(group.label)}</div>
+      ${group.rows.map(auditRow).join("")}
+    </section>`).join("");
     const more = state.auditDone
       ? ""
-      : `<button class="ghost" type="button" data-audit-more>${t("Показать ещё", "Load more")}</button>`;
-    body.className = "list";
-    body.innerHTML = `${state.auditRows.map(auditRow).join("")}${more}`;
+      : `<div class="audit-loadmore"><button class="ghost" type="button" data-audit-more>${t("Показать ещё", "Load more")}</button></div>`;
+    body.className = "audit-log";
+    body.innerHTML = `${content}${more}`;
   }
 
   async function loadAudit(reset = false) {
@@ -1889,6 +2047,8 @@
       body.className = "skeleton-stack";
       body.setAttribute("aria-busy", "true");
       body.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>';
+      const summary = $("audit-summary");
+      if (summary) summary.textContent = t("Загрузка журнала…", "Loading journal…");
     }
     const query = new URLSearchParams({
       only: state.auditFilter, limit: "50", offset: String(state.auditOffset),
@@ -2612,6 +2772,7 @@
       state.csrf = meta.csrf || state.csrf;
       if (!state.lang) state.lang = meta.language || "ru";
       updateLangButton();
+      updateThemeButton();
       const build = $("build");
       if (build) build.textContent = state.version ? `v${state.version}` : "";
       state.terminalOrigin = meta.terminal_origin || "";
@@ -2795,6 +2956,10 @@
       openDetail("check", Number(check.dataset.check));
       return;
     }
+    if (event.target.closest("[data-audit-refresh]")) {
+      loadAudit(true);
+      return;
+    }
     const auditFilter = event.target.closest("[data-audit-filter]");
     if (auditFilter) {
       const value = auditFilter.dataset.auditFilter || "all";
@@ -2972,11 +3137,15 @@
     state.lang = state.lang === "en" ? "ru" : "en";
     try { localStorage.setItem("stacksentry.lang", state.lang); } catch (_) { /* ignore */ }
     updateLangButton();
+    updateThemeButton();
     renderTabs();
     render(true);
   });
 
+  $("theme").addEventListener("click", cycleTheme);
+
   updateLangButton();
+  updateThemeButton();
   syncTabHash();
   renderTabs();
   load();

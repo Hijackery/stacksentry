@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 
+from telegram import InlineKeyboardMarkup
+
 from stacksentry import ui
 from stacksentry.models import (
     InboundSummary,
@@ -259,6 +261,29 @@ def test_menus_reflect_admin_rights() -> None:
     assert not any(str(item).startswith("ask:") for item in guest_data)
     assert "ask:restart_service:x-ui" in admin_data
     assert "ask:restart_xray:" in admin_data
+
+
+def _callbacks(markup: InlineKeyboardMarkup) -> list[str]:
+    return [
+        str(button.callback_data)
+        for row in markup.inline_keyboard
+        for button in row
+        if button.callback_data is not None
+    ]
+
+
+def test_main_menu_has_logs_and_audit_buttons() -> None:
+    data = _callbacks(ui.main_menu(True))
+    assert "logs_menu" in data
+    assert "audit:all" in data
+
+
+def test_history_menu_has_refresh_button() -> None:
+    assert "history:24" in _callbacks(ui.history_menu(24))
+
+
+def test_audit_menu_has_denied_filter() -> None:
+    assert "audit:denied" in _callbacks(ui.audit_menu("denied"))
 
 
 def test_main_menu_hides_maintenance_from_guests() -> None:

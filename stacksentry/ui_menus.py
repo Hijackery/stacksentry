@@ -152,12 +152,6 @@ def main_menu(
                 tr("🔄 Обновить", "🔄 Refresh"), callback_data="refresh"
             )
         ],
-        [
-            InlineKeyboardButton(tr("🖥 Сервер", "🖥 Server"), callback_data="server"),
-            InlineKeyboardButton(
-                tr("⚙️ Сервисы", "⚙️ Services"), callback_data="services"
-            ),
-        ],
     ]
     if (
         is_admin
@@ -173,6 +167,14 @@ def main_menu(
                 )
             ]
         )
+    buttons.append(
+        [
+            InlineKeyboardButton(tr("🖥 Сервер", "🖥 Server"), callback_data="server"),
+            InlineKeyboardButton(
+                tr("⚙️ Сервисы", "⚙️ Services"), callback_data="services"
+            ),
+        ]
+    )
     if panel_enabled:
         buttons.append(
             [
@@ -210,23 +212,29 @@ def main_menu(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    tr("🛠 Обслуживание", "🛠 Maintenance"), callback_data="maintenance"
-                )
+                    tr("📜 Журналы", "📜 Logs"), callback_data="logs_menu"
+                ),
+                InlineKeyboardButton(
+                    tr("🧾 Аудит", "🧾 Audit"), callback_data="audit:all"
+                ),
             ]
         )
         buttons.append(
             [
+                InlineKeyboardButton(
+                    tr("🛠 Обслуживание", "🛠 Maintenance"), callback_data="maintenance"
+                ),
                 InlineKeyboardButton(
                     tr("🔐 Безопасность", "🔐 Security"), callback_data="security"
                 ),
-                InlineKeyboardButton(tr("❓ Помощь", "❓ Help"), callback_data="help"),
             ]
         )
         buttons.append(
             [
+                InlineKeyboardButton(tr("❓ Помощь", "❓ Help"), callback_data="help"),
                 InlineKeyboardButton(
                     tr("🌐 Язык", "🌐 Language"), callback_data="lang_menu"
-                )
+                ),
             ]
         )
     else:
@@ -346,7 +354,12 @@ def history_menu(hours: int = 24) -> InlineKeyboardMarkup:
             InlineKeyboardButton(f"{prefix}{label}", callback_data=f"history:{value}")
         )
     rows.append(buttons)
-    rows.append([home_button()])
+    rows.append(
+        [
+            InlineKeyboardButton("🔄 Обновить", callback_data=f"history:{hours}"),
+            home_button(),
+        ]
+    )
     return InlineKeyboardMarkup(rows)
 
 
@@ -506,18 +519,29 @@ def log_view_menu(unit: str) -> InlineKeyboardMarkup:
     )
 
 
-def audit_menu() -> InlineKeyboardMarkup:
+def audit_menu(mode: str = "all") -> InlineKeyboardMarkup:
     """Разбор инцидента: отказы отдельно от действий."""
+    mode = mode if mode in {"all", "denied", "actions"} else "all"
+    denied_prefix = "• " if mode == "denied" else ""
+    actions_prefix = "• " if mode == "actions" else ""
+    all_prefix = "• " if mode == "all" else ""
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("🔎 Отказы", callback_data="audit:denied"),
-                InlineKeyboardButton("🛠 Действия", callback_data="audit:actions"),
+                InlineKeyboardButton(
+                    f"{denied_prefix}🔎 Отказы", callback_data="audit:denied"
+                ),
+                InlineKeyboardButton(
+                    f"{actions_prefix}🛠 Действия", callback_data="audit:actions"
+                ),
             ],
             [
-                InlineKeyboardButton("📜 Всё подряд", callback_data="audit:all"),
-                home_button(),
+                InlineKeyboardButton(
+                    f"{all_prefix}📜 Всё подряд", callback_data="audit:all"
+                ),
+                InlineKeyboardButton("🔄 Обновить", callback_data=f"audit:{mode}"),
             ],
+            [home_button()],
         ]
     )
 
