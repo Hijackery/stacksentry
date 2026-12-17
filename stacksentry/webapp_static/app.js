@@ -74,6 +74,12 @@
     detail: null,
     searchOpen: false,
     searchQuery: "",
+    searchServer: null,
+    searchLoading: false,
+    searchError: "",
+    searchToken: 0,
+    searchTimer: null,
+    reportLoading: "",
     serviceLogs: {},
     serviceLogsLoading: "",
     metricHours: 24,
@@ -920,6 +926,17 @@
     return value ? t("включено", "on") : t("выключено", "off");
   }
 
+  function renderReportCard() {
+    return `<section class="card">
+      <div class="card-head"><h2>${t("Отчёт для поддержки", "Support report")}</h2><span class="chip">JSON / CSV</span></div>
+      <p class="hint">${t("Выгружает состояние системы, аудит, алерты, inbound'ы и подписки. Telegram ID маскируются, секреты вычищаются.", "Exports system state, audit, alerts, inbounds and subscriptions. Telegram IDs are masked, secrets are scrubbed.")}</p>
+      <div class="toolbar export-row">
+        <button class="ghost" type="button" data-report="json"${state.reportLoading ? " disabled" : ""}>${state.reportLoading === "json" ? t("Готовлю…", "Preparing…") : "⬇️ JSON"}</button>
+        <button class="ghost" type="button" data-report="csv"${state.reportLoading ? " disabled" : ""}>${state.reportLoading === "csv" ? t("Готовлю…", "Preparing…") : "⬇️ CSV"}</button>
+      </div>
+    </section>`;
+  }
+
   function renderDiagnostics() {
     const d = state.diagnostics;
     if (!d) {
@@ -970,6 +987,7 @@
         ${row("TLS verify", diagBool(d.panel_verify_tls))}
         ${row(t("Проверка обновлений", "Update check"), `${Math.round(Number(d.update_check_interval || 0) / 3600)} ч`)}
       </div></section>`,
+      renderReportCard(),
       state.terminalOrigin ? renderTerminalAdminCard() : "",
     ].join("");
   }
@@ -1179,7 +1197,7 @@
     if (!state.update && !state.updateLoading) setTimeout(() => loadUpdate(false), 0);
     if (!state.updateCenter && !state.updateCenterLoading) setTimeout(() => loadUpdateCenter(false), 0);
     return renderHero("ok", t("Помощь", "Help"), t("Короткая инструкция по разделам Mini App и боту.", "A short guide to Mini App sections and the bot.")) +
-      renderUpdateCard() + renderUpdateCenter() + cardsHtml;
+      renderUpdateCard() + renderUpdateCenter() + renderReportCard() + cardsHtml;
   }
 
   function renderServices() {
@@ -1515,6 +1533,45 @@
     }
     haptic("success");
     showToast("Экспорт готов");
+  }
+
+  async function downloadReport(format) {
+    const fmt = format === "csv" ? "csv" : "json";
+    if (state.reportLoading) return;
+    state.reportLoading = fmt;
+    render(true);
+    try {
+      const response = await fetch(`/api/report?format=${fmt}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        let message = `HTTP ${response.status}`;
+        try {
+          const payload = await response.json();
+          if (payload && typeof payload.detail === "string") message = payload.detail;
+        } catch (_) { /* ignore */ }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      link.href = url;
+      link.download = (match && match[1]) || `stacksentry-report.${fmt}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      haptic("success");
+      showToast(t("Отчёт готов", "Report ready"));
+    } catch (error) {
+      showToast(error.message || t("Не удалось скачать отчёт", "Could not download report"));
+    } finally {
+      state.reportLoading = "";
+      render(true);
+    }
   }
 
   function renderSubs() {
@@ -2168,23 +2225,22 @@
     const sections = state.tabs.map(([key, label]) => ({ key, label }));
     const services = state.snapshot.services || [];
     const subs = state.snapshot.subscriptions || [];
-    const sectionRows = sections.map((item) => `<button class="search-hit" type="button" data-search-tab="${item.key}" data-search="${esc(item.label)}"><strong>${esc(item.label)}</strong><span>Раздел</span></button>`).join("");
-    const serviceRows = services.map((item) => `<button class="search-hit" type="button" data-search-service="${esc(item.name)}" data-search="${esc(item.name)}"><strong>${esc(item.name)}</strong><span>${item.active ? "служба работает" : "служба не работает"}</span></button>`).join("");
-    const subRows = subs.map((item, index) => `<button class="search-hit" type="button" data-search-sub="${index}" data-search="${esc([displayName(item), item.inbound_remark, item.sub_id].join(" "))}"><strong>${esc(displayName(item))}</strong><span>${esc(item.inbound_remark || "подписка")}</span></button>`).join("");
-    return `<button class="link-button back-link" type="button" data-search-close>← Закрыть</button>
+    const sectionRows = sections.map((item) => `<button class="search-hit" type="button" data-search-tab="${item.key}" data-search="${esc(item.label)}"><strong>${esc(item.label)}</strong><span>${t("Раздел", "Section")}</span></button>`).join("");
+    const serviceRows = services.map((item) => `<button class="search-hit" type="button" data-search-service="${esc(item.name)}" data-search="${esc(item.name)}"><strong>${esc(item.name)}</strong><span>${item.active ? t("служба работает", "service is running") : t("служба не работает", "service is down")}</span></button>`).join("");
+    const subRows = subs.map((item, index) => `<button class="search-hit" type="button" data-search-sub="${index}" data-search="${esc([displayName(item), item.inbound_remark, item.sub_id].join(" "))}"><strong>${esc(displayName(item))}</strong><span>${esc(item.inbound_remark || t("подписка", "subscription"))}</span></button>`).join("");
+    return `<button class="link-button back-link" type="button" data-search-close>← ${t("Закрыть", "Close")}</button>
       <section class="card">
-        <div class="card-head"><h2>Поиск</h2><span class="chip">${services.length + subs.length + sections.length}</span></div>
-        <div class="search"><label class="sr-only" for="global-search">Поиск по разделам, службам и подпискам</label><input id="global-search" type="search" placeholder="Служба, подписка или раздел" autocomplete="off" value="${esc(state.searchQuery)}"></div>
-        <div id="search-results" class="list">
-          ${sectionRows}${serviceRows}${subRows}
-        </div>
-        <p id="search-empty" class="hint" hidden>Ничего не найдено.</p>
+        <div class="card-head"><h2>${t("Поиск", "Search")}</h2><span class="chip">${services.length + subs.length + sections.length}</span></div>
+        <div class="search"><label class="sr-only" for="global-search">${t("Поиск по разделам, службам, подпискам, аудиту и алертам", "Search sections, services, subscriptions, audit and alerts")}</label><input id="global-search" type="search" placeholder="${t("Служба, подписка, аудит или алерт", "Service, subscription, audit or alert")}" autocomplete="off" value="${esc(state.searchQuery)}"></div>
+        <div id="search-results" class="list">${sectionRows}${serviceRows}${subRows}</div>
+        <p id="search-empty" class="hint" hidden>${t("Ничего не найдено.", "Nothing found.")}</p>
+        <div id="search-server" class="list"></div>
       </section>`;
   }
 
   function applySearchFilter() {
     const query = state.searchQuery.trim().toLowerCase();
-    const hits = [...document.querySelectorAll(".search-hit")];
+    const hits = [...document.querySelectorAll("#search-results .search-hit")];
     let visible = 0;
     for (const hit of hits) {
       const match = !query || (hit.dataset.search || "").toLowerCase().includes(query);
@@ -2192,7 +2248,93 @@
       if (match) visible += 1;
     }
     const empty = $("search-empty");
-    if (empty) empty.hidden = visible > 0;
+    if (empty) empty.hidden = visible > 0 || query.length >= 2;
+  }
+
+  function serverResultRow(attr, title, subtitle) {
+    return `<button class="search-hit" type="button" ${attr}><strong>${esc(title)}</strong><span>${esc(subtitle)}</span></button>`;
+  }
+
+  function renderServerSearchResults() {
+    const container = $("search-server");
+    if (!container) return;
+    const query = state.searchQuery.trim();
+    if (query.length < 2) {
+      container.innerHTML = "";
+      return;
+    }
+    if (state.searchLoading) {
+      container.innerHTML = `<div class="hint">${t("Ищу по серверу…", "Searching server…")}</div>`;
+      return;
+    }
+    if (state.searchError) {
+      container.innerHTML = `<div class="hint">${esc(state.searchError)}</div><button class="ghost" type="button" data-retry-search>${t("Повторить", "Retry")}</button>`;
+      return;
+    }
+    const data = state.searchServer;
+    if (!data) {
+      container.innerHTML = "";
+      return;
+    }
+    const groups = data.groups || {};
+    const audit = groups.audit || [];
+    const alerts = groups.alerts || {};
+    const inbounds = groups.inbounds || [];
+    const subscriptions = groups.subscriptions || [];
+    const alertItems = [
+      ...(alerts.states || []).map((row) => ({ tag: t("Алерт", "Alert"), title: row.key || "—", sub: [row.state, auditTime(row.changed_at)].filter(Boolean).join(" · ") })),
+      ...(alerts.outbox || []).map((row) => ({ tag: t("Уведомление", "Notification"), title: row.title || row.state_key || "—", sub: [row.severity, row.state_key].filter(Boolean).join(" · ") })),
+      ...(alerts.mutes || []).map((row) => ({ tag: t("Заглушено", "Muted"), title: row.key || "—", sub: auditTime(row.until) })),
+      ...(alerts.candidates || []).map((row) => ({ tag: t("Кандидат", "Candidate"), title: row.key || "—", sub: [row.state, row.seen].filter(Boolean).join(" · ") })),
+      ...(alerts.feedback || []).map((row) => ({ tag: t("Ложные", "Feedback"), title: row.key || "—", sub: String(row.false_positive_count || 0) })),
+    ];
+    const auditRows = audit.map((row) => serverResultRow(`data-search-audit="${esc(row.id)}"`, auditActionLabel(row.action), [row.telegram_id || "—", row.result ? auditPreview(row.result, 70) : ""].filter(Boolean).join(" · "))).join("");
+    const alertRows = alertItems.map((item) => serverResultRow('data-search-alert="1"', `${item.tag}: ${item.title}`, item.sub)).join("");
+    const inboundRows = inbounds.map((row) => serverResultRow('data-search-inbound="1"', row.remark || "Inbound", [`${row.protocol || "—"}:${row.port ?? "—"}`, row.enabled ? t("включён", "enabled") : t("выключен", "disabled")].join(" · "))).join("");
+    const subRowsServer = subscriptions.map((row) => serverResultRow('data-search-subscription="1"', row.email || row.sub_id || t("Подписка", "Subscription"), [row.inbound_remark || "—", row.sub_id || ""].filter(Boolean).join(" · "))).join("");
+    const blocks = [
+      auditRows ? `<h3>${t("Аудит", "Audit")}</h3>${auditRows}` : "",
+      alertRows ? `<h3>${t("Алерты", "Alerts")}</h3>${alertRows}` : "",
+      inboundRows ? `<h3>${t("Inbound'ы", "Inbounds")}</h3>${inboundRows}` : "",
+      subRowsServer ? `<h3>${t("Подписки", "Subscriptions")}</h3>${subRowsServer}` : "",
+    ].filter(Boolean);
+    container.innerHTML = blocks.length ? blocks.join("") : `<p class="hint">${t("Ничего не найдено.", "Nothing found.")}</p>`;
+  }
+
+  function scheduleServerSearch(query) {
+    clearTimeout(state.searchTimer);
+    state.searchToken += 1;
+    const token = state.searchToken;
+    const trimmed = String(query || "").trim();
+    state.searchServer = null;
+    state.searchError = "";
+    if (trimmed.length < 2) {
+      state.searchLoading = false;
+      renderServerSearchResults();
+      return;
+    }
+    state.searchLoading = true;
+    renderServerSearchResults();
+    state.searchTimer = setTimeout(() => loadServerSearch(trimmed, token), 300);
+  }
+
+  async function loadServerSearch(query, token) {
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(query)}&limit=20`);
+      if (token !== state.searchToken || !state.searchOpen) return;
+      state.searchServer = data;
+      state.searchError = "";
+    } catch (error) {
+      if (token !== state.searchToken || !state.searchOpen) return;
+      state.searchError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Поиск недоступен", "Search unavailable"));
+    } finally {
+      if (token === state.searchToken && state.searchOpen) {
+        state.searchLoading = false;
+        renderServerSearchResults();
+      }
+    }
   }
 
   function updateViews() {
@@ -2229,6 +2371,10 @@
     if (state.searchOpen) {
       view.innerHTML = renderSearch();
       applySearchFilter();
+      renderServerSearchResults();
+      if (state.searchQuery.trim().length >= 2 && !state.searchServer && !state.searchLoading && !state.searchError) {
+        scheduleServerSearch(state.searchQuery);
+      }
       if (animate) animateView();
       return;
     }
@@ -2285,6 +2431,9 @@
     const wasOverlay = Boolean(state.detail || state.searchOpen);
     state.detail = null;
     state.searchOpen = false;
+    state.searchToken += 1;
+    state.searchLoading = false;
+    clearTimeout(state.searchTimer);
     if (key === state.active) {
       if (wasOverlay) render();
       if (focus) {
@@ -2533,6 +2682,9 @@
           if (state.detail) closeDetail();
           else if (state.searchOpen) {
             state.searchOpen = false;
+            state.searchToken += 1;
+            state.searchLoading = false;
+            clearTimeout(state.searchTimer);
             render(true);
           }
         });
@@ -2551,6 +2703,11 @@
 
   $("search").addEventListener("click", () => {
     state.searchOpen = !state.searchOpen;
+    state.searchToken += 1;
+    state.searchLoading = false;
+    state.searchError = "";
+    state.searchServer = null;
+    clearTimeout(state.searchTimer);
     if (state.searchOpen) {
       state.detail = null;
       state.searchQuery = "";
@@ -2595,7 +2752,22 @@
     }
     if (event.target.closest("[data-search-close]")) {
       state.searchOpen = false;
+      state.searchToken += 1;
+      state.searchLoading = false;
+      clearTimeout(state.searchTimer);
       render(true);
+      return;
+    }
+    const searchAudit = event.target.closest("[data-search-audit]");
+    if (searchAudit) { switchTab("audit"); return; }
+    const searchAlert = event.target.closest("[data-search-alert]");
+    if (searchAlert) { switchTab("alerts"); return; }
+    const searchInbound = event.target.closest("[data-search-inbound]");
+    if (searchInbound) { switchTab("traffic"); return; }
+    const searchSubscription = event.target.closest("[data-search-subscription]");
+    if (searchSubscription) { switchTab("subs"); return; }
+    if (event.target.closest("[data-retry-search]")) {
+      scheduleServerSearch(state.searchQuery);
       return;
     }
     const searchTab = event.target.closest("[data-search-tab]");
@@ -2698,6 +2870,11 @@
       openDetail("sub", Number(sub.dataset.sub));
       return;
     }
+    const reportButton = event.target.closest("[data-report]");
+    if (reportButton) {
+      downloadReport(reportButton.dataset.report || "json");
+      return;
+    }
     const exportButton = event.target.closest("[data-export-subs]");
     if (exportButton) {
       exportSubs(exportButton.dataset.exportSubs || "csv");
@@ -2745,6 +2922,7 @@
     if (event.target.id === "global-search") {
       state.searchQuery = event.target.value;
       applySearchFilter();
+      scheduleServerSearch(state.searchQuery);
     }
     if (event.target.id === "audit-action") {
       state.auditAction = event.target.value.trim();
