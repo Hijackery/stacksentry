@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import csv
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -54,6 +56,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "webapp_static"
 SESSION_TTLS = (900, 3600, 28800, 86400)
 TERMINAL_ADMIN_BASE = "http://127.0.0.1:8788"
 TERMINAL_HTTP_TIMEOUT = httpx.Timeout(5.0, connect=2.0)
+SEARCH_MIN_QUERY = 2
+SEARCH_MAX_QUERY = 128
+SEARCH_DEFAULT_LIMIT = 20
+SEARCH_MAX_LIMIT = 50
+REPORT_ITEM_LIMIT = 200
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +215,191 @@ def row_json(row: sqlite3.Row) -> dict[str, Any]:
         key: scrub_value(row[key])
         for key in row.keys()  # noqa: SIM118 — sqlite3.Row итерируется значениями
     }
+
+
+def safe_row_json(row: sqlite3.Row) -> dict[str, Any]:
+    return cast(dict[str, Any], _mask_id_params(row_json(row)))
+
+
+def safe_value(value: Any) -> Any:
+    return _mask_id_params(scrub_value(value))
+
+
+def _searchable(*values: object) -> str:
+    return " ".join(str(value or "") for value in values).lower()
+
+
+def _matches_query(query: str, *values: object) -> bool:
+    haystack = _searchable(*values)
+    return all(token in haystack for token in query.lower().split())
+
+
+def _normalize_search_query(raw: str) -> str:
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", (raw or "").strip())
+    return re.sub(r"\s+", " ", text)[:SEARCH_MAX_QUERY]
+
+
+def _safe_snapshot_item(item: Any) -> dict[str, Any]:
+    return cast(dict[str, Any], safe_value(asdict(item)))
+
+
+def _safe_snapshot_summary(snapshot: Any, age: float) -> dict[str, Any]:
+    return {
+        "services": [_safe_snapshot_item(item) for item in snapshot.services],
+        "panel": safe_value(asdict(snapshot.panel)),
+        "checks": [_safe_snapshot_item(item) for item in snapshot.checks],
+        "warnings": safe_value(list(snapshot.warnings)),
+        "unavailable": sorted(str(item) for item in snapshot.unavailable),
+        "total_used_bytes": int(snapshot.total_used_bytes),
+        "active_clients": int(snapshot.active_clients),
+        "age": round(time.monotonic() - age, 1),
+    }
+
+
+def _audit_entry(row: sqlite3.Row) -> dict[str, Any]:
+    entry = audit_json(row)
+    entry["params"] = _mask_id_params(entry["params"])
+    return entry
+
+
+def _matches_row(query: str, row: sqlite3.Row) -> bool:
+    return _matches_query(
+        query,
+        *(row[key] for key in row.keys()),  # noqa: SIM118
+    )
+
+
+def _csv_cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (dict, list, tuple)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return str(value)
+
+
+def _report_csv(sections: dict[str, Any]) -> str:
+    rows: list[list[str]] = [["section", "type", "id", "name", "field", "value"]]
+
+    def add(
+        section: str,
+        kind: str,
+        ident: object,
+        name: object,
+        field: str,
+        value: Any,
+    ) -> None:
+        rows.append(
+            [
+                section,
+                kind,
+                _csv_cell(ident),
+                _csv_cell(name),
+                field,
+                _csv_cell(value),
+            ]
+        )
+
+    def add_fields(
+        section: str,
+        kind: str,
+        item: dict[str, Any],
+        *,
+        ident_keys: tuple[str, ...] = (),
+        name_keys: tuple[str, ...] = (),
+    ) -> None:
+        ident: object = ""
+        for key in ident_keys:
+            if item.get(key) not in (None, ""):
+                ident = item[key]
+                break
+        name: object = ""
+        for key in name_keys:
+            if item.get(key) not in (None, ""):
+                name = item[key]
+                break
+        for field, value in item.items():
+            add(section, kind, ident, name, str(field), value)
+
+    system = sections.get("system")
+    if isinstance(system, dict):
+        add_fields("system", "system", system)
+    snapshot = sections.get("snapshot")
+    if isinstance(snapshot, dict):
+        for key in ("age", "total_used_bytes", "active_clients"):
+            if key in snapshot:
+                add("snapshot", "summary", "", "snapshot", key, snapshot[key])
+        for service in snapshot.get("services", []):
+            if isinstance(service, dict):
+                add_fields(
+                    "snapshot",
+                    "service",
+                    service,
+                    ident_keys=("name",),
+                    name_keys=("name",),
+                )
+        panel = snapshot.get("panel")
+        if isinstance(panel, dict):
+            add_fields("snapshot", "panel", panel)
+        for check in snapshot.get("checks", []):
+            if isinstance(check, dict):
+                add_fields(
+                    "snapshot",
+                    "check",
+                    check,
+                    ident_keys=("key",),
+                    name_keys=("title",),
+                )
+        for index, warning in enumerate(snapshot.get("warnings", [])):
+            add("snapshot", "warning", index, "warning", "message", warning)
+        for item in snapshot.get("unavailable", []):
+            add("snapshot", "unavailable", "", item, "source", item)
+    for entry in sections.get("audit", []):
+        if isinstance(entry, dict):
+            add_fields(
+                "audit", "audit", entry, ident_keys=("id",), name_keys=("action",)
+            )
+    alerts = sections.get("alerts")
+    if isinstance(alerts, dict):
+        for kind, key in (
+            ("state", "states"),
+            ("outbox", "outbox"),
+            ("mute", "mutes"),
+            ("candidate", "candidates"),
+            ("feedback", "feedback"),
+        ):
+            for item in alerts.get(key, []):
+                if isinstance(item, dict):
+                    add_fields(
+                        "alerts",
+                        kind,
+                        item,
+                        ident_keys=("id", "key"),
+                        name_keys=("title", "key", "rule"),
+                    )
+    for item in sections.get("inbounds", []):
+        if isinstance(item, dict):
+            add_fields(
+                "inbounds",
+                "inbound",
+                item,
+                ident_keys=("remark",),
+                name_keys=("remark",),
+            )
+    for item in sections.get("subscriptions", []):
+        if isinstance(item, dict):
+            add_fields(
+                "subscriptions",
+                "subscription",
+                item,
+                ident_keys=("sub_id", "email"),
+                name_keys=("email", "inbound_remark"),
+            )
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerows(rows)
+    return output.getvalue()
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +601,8 @@ def create_app(
     history_limiter = RateLimiter(limit=30, window=60.0)
     traffic_limiter = RateLimiter(limit=30, window=60.0)
     terminal_limiter = RateLimiter(limit=30, window=60.0)
+    search_limiter = RateLimiter(limit=30, window=60.0)
+    report_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -1053,11 +1247,10 @@ def create_app(
             body, media_type="text/plain; version=0.0.4; charset=utf-8"
         )
 
-    @app.get("/api/status")
-    async def status(user_id: int = Depends(current_user)) -> dict[str, Any]:
+    async def get_snapshot() -> tuple[Any, float]:
         now = time.monotonic()
         if snapshot_cache["value"] is not None and now - snapshot_cache["at"] <= 15:
-            return _snapshot_json(snapshot_cache["value"], snapshot_cache["at"])
+            return snapshot_cache["value"], snapshot_cache["at"]
         # Single-flight: первый запрос собирает снимок, остальные ждут его,
         # а не запускают параллельно ещё несколько опросов панели/systemctl.
         async with snapshot_lock:
@@ -1065,7 +1258,189 @@ def create_app(
             if snapshot_cache["value"] is None or now - snapshot_cache["at"] > 15:
                 snapshot_cache["value"] = await monitor.snapshot()
                 snapshot_cache["at"] = time.monotonic()
-        return _snapshot_json(snapshot_cache["value"], snapshot_cache["at"])
+        return snapshot_cache["value"], snapshot_cache["at"]
+
+    @app.get("/api/status")
+    async def status(user_id: int = Depends(current_user)) -> dict[str, Any]:
+        snapshot, at = await get_snapshot()
+        return _snapshot_json(snapshot, at)
+
+    @app.get("/api/search")
+    async def search(
+        request: Request,
+        q: str = "",
+        limit: int = SEARCH_DEFAULT_LIMIT,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not search_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        query = _normalize_search_query(q)
+        limit = max(1, min(limit, SEARCH_MAX_LIMIT))
+        alerts_empty: dict[str, list[dict[str, Any]]] = {
+            "states": [],
+            "outbox": [],
+            "mutes": [],
+            "candidates": [],
+            "feedback": [],
+        }
+        groups: dict[str, Any] = {
+            "audit": [],
+            "alerts": alerts_empty,
+            "inbounds": [],
+            "subscriptions": [],
+        }
+        if len(query) < SEARCH_MIN_QUERY:
+            return {"query": query, "groups": groups, "total": 0, "limit": limit}
+
+        def gather() -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+            sources = [analytics] if analytics is storage else [analytics, storage]
+            audit_rows: list[sqlite3.Row] = []
+            for store in sources:
+                audit_rows.extend(store.recent_audit(500))
+            audit_rows.sort(
+                key=lambda row: (float(row["ts"]), int(row["id"])), reverse=True
+            )
+            audit_hits: list[dict[str, Any]] = []
+            for row in audit_rows:
+                if _matches_query(query, row["action"], row["result"], row["params"]):
+                    audit_hits.append(_audit_entry(row))
+                    if len(audit_hits) >= limit:
+                        break
+
+            def select(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+                selected: list[dict[str, Any]] = []
+                for row in rows:
+                    if _matches_row(query, row):
+                        selected.append(safe_row_json(row))
+                        if len(selected) >= limit:
+                            break
+                return selected
+
+            alerts_hits = {
+                "states": select(analytics.list_alert_states(500)),
+                "outbox": select(analytics.list_outbox(500)),
+                "mutes": select(analytics.list_mutes(500)),
+                "candidates": select(analytics.list_candidates(500)),
+                "feedback": select(analytics.list_feedback(500)),
+            }
+            return audit_hits, alerts_hits
+
+        try:
+            snapshot, _ = await get_snapshot()
+            audit_hits, alerts_hits = await asyncio.to_thread(gather)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="поиск недоступен") from exc
+        inbounds: list[dict[str, Any]] = []
+        for item in snapshot.inbounds:
+            if _matches_query(query, item.remark, item.port, item.protocol):
+                inbounds.append(_safe_snapshot_item(item))
+                if len(inbounds) >= limit:
+                    break
+        subscriptions: list[dict[str, Any]] = []
+        for item in snapshot.subscriptions:
+            if _matches_query(query, item.email, item.inbound_remark, item.sub_id):
+                subscriptions.append(_safe_snapshot_item(item))
+                if len(subscriptions) >= limit:
+                    break
+        groups = {
+            "audit": audit_hits,
+            "alerts": alerts_hits,
+            "inbounds": inbounds,
+            "subscriptions": subscriptions,
+        }
+        total = (
+            len(audit_hits)
+            + sum(len(items) for items in alerts_hits.values())
+            + len(inbounds)
+            + len(subscriptions)
+        )
+        return {"query": query, "groups": groups, "total": total, "limit": limit}
+
+    @app.get("/api/report")
+    async def report(
+        request: Request,
+        format: str = "json",
+        user_id: int = Depends(current_user),
+    ) -> Any:
+        client = request.client.host if request.client else "unknown"
+        if not report_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        fmt = (format or "json").strip().lower()
+        if fmt not in {"json", "csv"}:
+            raise HTTPException(status_code=400, detail="недопустимый формат")
+
+        def gather() -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+            sources = [analytics] if analytics is storage else [analytics, storage]
+            audit_rows: list[sqlite3.Row] = []
+            for store in sources:
+                audit_rows.extend(store.recent_audit(REPORT_ITEM_LIMIT))
+            audit_rows.sort(
+                key=lambda row: (float(row["ts"]), int(row["id"])), reverse=True
+            )
+            alerts_data = {
+                "states": [
+                    safe_row_json(row)
+                    for row in analytics.list_alert_states(REPORT_ITEM_LIMIT)
+                ],
+                "outbox": [
+                    safe_row_json(row)
+                    for row in analytics.list_outbox(REPORT_ITEM_LIMIT)
+                ],
+                "mutes": [
+                    safe_row_json(row)
+                    for row in analytics.list_mutes(REPORT_ITEM_LIMIT)
+                ],
+                "candidates": [
+                    safe_row_json(row)
+                    for row in analytics.list_candidates(REPORT_ITEM_LIMIT)
+                ],
+                "feedback": [
+                    safe_row_json(row)
+                    for row in analytics.list_feedback(REPORT_ITEM_LIMIT)
+                ],
+            }
+            return (
+                [_audit_entry(row) for row in audit_rows[:REPORT_ITEM_LIMIT]],
+                alerts_data,
+            )
+
+        try:
+            snapshot, age = await get_snapshot()
+            audit_rows, alerts_data = await asyncio.to_thread(gather)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="отчёт недоступен") from exc
+        sections: dict[str, Any] = {
+            "system": safe_value(asdict(snapshot.system)) if snapshot.system else None,
+            "snapshot": _safe_snapshot_summary(snapshot, age),
+            "audit": audit_rows,
+            "alerts": alerts_data,
+            "inbounds": [
+                _safe_snapshot_item(item)
+                for item in snapshot.inbounds[:REPORT_ITEM_LIMIT]
+            ],
+            "subscriptions": [
+                _safe_snapshot_item(item)
+                for item in snapshot.subscriptions[:REPORT_ITEM_LIMIT]
+            ],
+        }
+        if fmt == "csv":
+            return Response(
+                content=_report_csv(sections).encode("utf-8"),
+                media_type="text/csv; charset=utf-8",
+                headers={
+                    "Content-Disposition": (
+                        'attachment; filename="stacksentry-report.csv"'
+                    )
+                },
+            )
+        return {
+            "generated_at": time.time(),
+            "version": __version__,
+            "format": "json",
+            "sections": sections,
+            **sections,
+        }
 
     @app.get("/api/logs")
     async def logs(
