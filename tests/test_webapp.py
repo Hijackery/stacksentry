@@ -923,6 +923,29 @@ def test_mini_app_has_audit_tab() -> None:
     assert "data-audit-row" in js
     assert "auditRows" in js
     assert "/api/audit?" in js
+    assert "audit-day-label" in js
+    assert "audit-row" in js
+    assert "data-audit-refresh" in js
+    assert "audit-summary" in js
+    assert "auditClock" in js
+    assert "auditDayLabel" in js
+    assert "auditActionLabel" in js
+
+
+def test_mini_app_has_theme_switcher() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    static = BASE_DIR / "stacksentry" / "webapp_static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    assert 'id="theme"' in html
+    assert "stacksentry.theme" in js
+    assert "THEME_VALUES" in js
+    assert "cycleTheme" in js
+    assert "data-theme" in js
+    assert '[data-theme="black"]' in css
+    assert ".theme-icon" in css
 
 
 def test_mini_app_has_alerts_tab() -> None:

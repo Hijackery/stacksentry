@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
+from stacksentry import __version__
 from stacksentry.models import (
     HealthCheck,
     InboundSummary,
@@ -284,7 +285,7 @@ def test_report_json_csv_headers_and_scrubbing(
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
     data = response.json()
-    assert data["version"] == "1.11.0"
+    assert data["version"] == __version__
     sections = data["sections"]
     for key in (
         "system",

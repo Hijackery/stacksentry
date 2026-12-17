@@ -818,6 +818,8 @@ class MonitorBot(CommandMixin, JobsMixin):
             )
         elif data.startswith("audit:"):
             mode = data[6:]
+            if mode not in {"all", "denied", "actions"}:
+                mode = "all"
             rows = await asyncio.to_thread(
                 self.storage.recent_audit,
                 15,
@@ -829,7 +831,7 @@ class MonitorBot(CommandMixin, JobsMixin):
                 ui.render_audit(rows).replace(
                     "Журнал действий", f"Журнал действий{title}"
                 ),
-                markup=ui.audit_menu(),
+                markup=ui.audit_menu(mode),
             )
         elif data == "help":
             webapp_url = ""
