@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -20,6 +21,7 @@ from .hints import panel_token_hint
 from .models import MonitorSnapshot, Severity, SystemMetrics
 from .settings import Settings
 from .storage import Storage
+from .traffic import build_traffic_report
 
 
 class Rule(str, Enum):
@@ -33,6 +35,8 @@ class Rule(str, Enum):
     inode = "inode"
     check = "check"
     traffic = "traffic"
+    forecast = "forecast"
+    anomaly = "anomaly"
 
 
 def _is_subscription_warning(text: str) -> bool:
@@ -77,6 +81,8 @@ class AlertEngine:
         findings.extend(self._services(snapshot))
         findings.extend(self._panel(snapshot))
         findings.extend(self._traffic(snapshot))
+        findings.extend(self._forecasts(snapshot))
+        findings.extend(self._traffic_anomalies())
         findings.extend(self._checks(snapshot))
         if "services" in snapshot.unavailable:
             findings.append(
@@ -180,6 +186,79 @@ class AlertEngine:
                     f"порог warn {warn} ГБ, crit {crit} ГБ",
                     key=f"traffic:{inbound.remark}:{inbound.port}",
                     resolve="Проверьте клиента и лимит inbound'а",
+                )
+            )
+        return findings
+
+    def _traffic_report(self) -> dict[str, Any] | None:
+        try:
+            rows = self.storage.traffic_snapshots(time.time() - 48 * 3600)
+        except (sqlite3.Error, OSError):
+            return None
+        return build_traffic_report(rows, window_seconds=86400)
+
+    def _forecasts(self, snapshot: MonitorSnapshot) -> list[Finding]:
+        findings: list[Finding] = []
+        report = self._traffic_report()
+        if report is not None:
+            for inbound in report["inbounds"]:
+                days = inbound.get("forecast_days")
+                if days is None or days <= 0 or days > 7:
+                    continue
+                name = str(inbound.get("name") or "")[:80]
+                if not name:
+                    continue
+                severity = Severity.critical if days <= 2 else Severity.warning
+                daily_gb = int(inbound.get("daily_bytes") or 0) / 1024**3
+                findings.append(
+                    Finding(
+                        Rule.forecast,
+                        severity,
+                        f"Трафик inbound «{name}» закончится через ~{days:.1f} дн.",
+                        f"суточный темп {daily_gb:.2f} ГБ/сутки",
+                        key=f"forecast:traffic:{name}",
+                        resolve="Проверьте лимит inbound'а и расход клиентов",
+                    )
+                )
+        for sub in snapshot.subscriptions:
+            days = sub.expires_in_days
+            if days is None or days < 0 or days > 7:
+                continue
+            name = (sub.sub_id or sub.email or "?")[:80]
+            severity = Severity.critical if days <= 2 else Severity.warning
+            findings.append(
+                Finding(
+                    Rule.forecast,
+                    severity,
+                    f"Подписка «{name}» истекает через {days:.1f} дн.",
+                    f"inbound: {sub.inbound_remark or '—'}",
+                    key=f"forecast:subscription:{name}",
+                    resolve="Продлите подписку или проверьте оплату",
+                )
+            )
+        return findings
+
+    def _traffic_anomalies(self) -> list[Finding]:
+        report = self._traffic_report()
+        if report is None:
+            return []
+        findings: list[Finding] = []
+        for item in report["grew"]:
+            growth = float(item.get("growth_percent") or 0)
+            delta = int(item.get("delta_bytes") or 0)
+            if growth < 200 or delta < 1024**3:
+                continue
+            name = str(item.get("name") or "")[:80]
+            if not name:
+                continue
+            findings.append(
+                Finding(
+                    Rule.anomaly,
+                    Severity.warning,
+                    f"Резкий рост трафика: {name} +{growth:.0f}%",
+                    f"прирост {delta / 1024**3:.2f} ГБ за сутки",
+                    key=f"anomaly:traffic:{name}",
+                    resolve="Проверьте, не начался ли неожиданный клиент/атака",
                 )
             )
         return findings
@@ -486,8 +565,10 @@ def _source_of(key: str) -> str:
         return "checks"
     if key.startswith("subs") or key.startswith("subscription"):
         return "subs"
-    if key.startswith("traffic:"):
+    if key.startswith(("traffic:", "forecast:traffic:", "anomaly:traffic:")):
         return "panel"
+    if key.startswith("forecast:subscription:"):
+        return "subs"
     return "metrics"
 
 

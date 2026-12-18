@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from collections.abc import Callable
+
+import pytest
 
 from stacksentry.alerts import AlertEngine, Rule
 from stacksentry.models import (
@@ -369,3 +373,167 @@ def test_inbound_traffic_disabled_by_default(
     item = InboundSummary("big", 443, "vless", True, 1, 100 * 1024**3, 0, 0)
     findings = alerts.evaluate(snapshot(inbounds=[item]))
     assert not any(f.state_key.startswith("traffic:") for f in findings)
+
+
+def _subscription(
+    sub_id: str,
+    *,
+    email: str = "",
+    days: float | None = None,
+    up_bytes: int = 0,
+    used_bytes: int = 0,
+    total_bytes: int = 0,
+) -> Subscription:
+    expiry = 0 if days is None else int((time.time() + days * 86400) * 1000)
+    return Subscription(
+        email=email,
+        inbound_remark="vless",
+        enabled=True,
+        expiry_time_ms=expiry,
+        total_bytes=total_bytes,
+        used_bytes=used_bytes,
+        sub_id=sub_id,
+        up_bytes=up_bytes,
+        down_bytes=0,
+    )
+
+
+def _record_traffic(
+    storage: Storage,
+    *,
+    inbounds_before: list[InboundSummary] | None = None,
+    inbounds_now: list[InboundSummary] | None = None,
+    clients_before: list[Subscription] | None = None,
+    clients_now: list[Subscription] | None = None,
+) -> None:
+    """Два замера ровно с суточным интервалом внутри окна 48 часов."""
+    now = time.time()
+    storage.record_traffic_snapshot(
+        now - 86400, inbounds_before or [], clients_before or []
+    )
+    storage.record_traffic_snapshot(now, inbounds_now or [], clients_now or [])
+
+
+def test_inbound_traffic_forecast_alert(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    alerts = engine(make_settings, storage)
+    gb = 1024**3
+
+    def inbound(name: str, used_gb: int, total_gb: int) -> InboundSummary:
+        return InboundSummary(
+            name, 443, "vless", True, 1, used_gb * gb, 0, total_gb * gb
+        )
+
+    # Прирост 2 ГБ/сутки: остаток 2 ГБ → ~1 день (critical),
+    # 10 ГБ → ~5 дней (warning), без лимита/далёкий лимит не попадают.
+    _record_traffic(
+        storage,
+        inbounds_before=[
+            inbound("crit", 0, 4),
+            inbound("warn", 0, 12),
+            inbound("none", 0, 0),
+            inbound("far", 0, 20),
+        ],
+        inbounds_now=[
+            inbound("crit", 2, 4),
+            inbound("warn", 2, 12),
+            inbound("none", 2, 0),
+            inbound("far", 2, 20),
+        ],
+    )
+    forecasts = {
+        finding.key: finding
+        for finding in alerts.evaluate(snapshot(metrics(5.0)))
+        if finding.rule is Rule.forecast
+    }
+    assert forecasts["forecast:traffic:crit"].severity is Severity.critical
+    assert forecasts["forecast:traffic:warn"].severity is Severity.warning
+    assert "forecast:traffic:none" not in forecasts
+    assert "forecast:traffic:far" not in forecasts
+
+
+def test_subscription_expiry_forecast_alert(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    alerts = engine(make_settings, storage)
+    subscriptions = [
+        _subscription("SUB-CRIT", days=1.5),
+        _subscription("SUB-WARN", days=5),
+        _subscription("SUB-EXPIRED", days=-1),
+        _subscription("SUB-NOEXPIRY"),
+    ]
+    findings = alerts.evaluate(snapshot(metrics(5.0), subscriptions=subscriptions))
+    forecasts = {
+        finding.key: finding for finding in findings if finding.rule is Rule.forecast
+    }
+    assert forecasts["forecast:subscription:SUB-CRIT"].severity is Severity.critical
+    assert forecasts["forecast:subscription:SUB-WARN"].severity is Severity.warning
+    assert "forecast:subscription:SUB-EXPIRED" not in forecasts
+    assert "forecast:subscription:SUB-NOEXPIRY" not in forecasts
+
+
+def test_traffic_anomaly_alert(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    alerts = engine(make_settings, storage)
+    gb = 1024**3
+
+    def client(name: str, used_gb: float) -> Subscription:
+        used = int(used_gb * gb)
+        return Subscription(
+            email=name,
+            inbound_remark="vless",
+            enabled=True,
+            expiry_time_ms=0,
+            total_bytes=100 * gb,
+            used_bytes=used,
+            sub_id="",
+            up_bytes=used,
+            down_bytes=0,
+        )
+
+    # big: +300% и +3 ГБ; остальные либо растут мало, либо прирост <1 ГБ.
+    _record_traffic(
+        storage,
+        clients_before=[
+            client("big", 1),
+            client("small", 5),
+            client("slow", 2),
+            client("many", 0.1),
+        ],
+        clients_now=[
+            client("big", 4),
+            client("small", 5.5),
+            client("slow", 3),
+            client("many", 0.4),
+        ],
+    )
+    anomalies = {
+        finding.key: finding
+        for finding in alerts.evaluate(snapshot(metrics(5.0)))
+        if finding.rule is Rule.anomaly
+    }
+    assert list(anomalies) == ["anomaly:traffic:big"]
+    assert anomalies["anomaly:traffic:big"].severity is Severity.warning
+
+
+def test_storage_error_keeps_other_findings(
+    make_settings: Callable[..., Settings],
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(_since: float) -> list[sqlite3.Row]:
+        raise sqlite3.OperationalError("no such table: traffic_samples")
+
+    monkeypatch.setattr(storage, "traffic_snapshots", broken)
+    alerts = engine(make_settings, storage)
+    findings = alerts.evaluate(
+        snapshot(metrics(96.0), subscriptions=[_subscription("SUB-1", days=1)])
+    )
+    keys = {finding.key for finding in findings}
+    assert "cpu" in keys
+    assert "forecast:subscription:SUB-1" in keys
+    assert not any(
+        key.startswith(("forecast:traffic:", "anomaly:traffic:")) for key in keys
+    )
