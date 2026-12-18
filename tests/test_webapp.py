@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import sqlite3
 import subprocess
 import time
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from stacksentry import __version__
@@ -109,12 +111,13 @@ def _mini_app(
     storage: Storage,
     *,
     origin: str = "",
+    terminal_origin: str = "",
 ) -> tuple[TestClient, Settings]:
     settings = make_settings(
         webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=origin
     )
     app = create_app(
-        _config(settings, origin=origin),
+        _config(settings, origin=origin, terminal_origin=terminal_origin),
         monitor=FakeMonitor(),  # type: ignore[arg-type]
         storage=storage,
     )
@@ -224,6 +227,230 @@ def test_alerts_api_summary_and_scrubbing(
     assert "abc" not in str(data["outbox"])
     assert "token=***" in str(data["outbox"])
     assert client.get("/api/alerts?limit=999").status_code == 200
+
+
+def test_incident_api_requires_admin_and_rate_limits(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    assert TestClient(client.app).get("/api/incident?key=disk").status_code == 401
+
+    forged = TestClient(client.app)
+    forged.cookies.set("stacksentry_session", issue_cookie(SECRET, 7, 3600))
+    assert forged.get("/api/incident?key=disk").status_code == 401
+
+    statuses = [client.get("/api/incident?key=disk").status_code for _ in range(31)]
+    assert statuses[-1] == 429
+
+
+def test_incident_api_validates_key_and_clamps_hours(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    assert client.get("/api/incident").status_code == 400
+    assert client.get("/api/incident?key=").status_code == 400
+    assert client.get(f"/api/incident?key={'k' * 201}").status_code == 400
+    assert client.get("/api/incident?key=%0Adisk").status_code == 400
+
+    short = client.get("/api/incident?key=disk&hours=0")
+    assert short.status_code == 200
+    assert short.json()["summary"]["hours"] == 1
+    long = client.get("/api/incident?key=disk&hours=999")
+    assert long.status_code == 200
+    assert long.json()["summary"]["hours"] == 168
+
+
+def test_incident_api_combines_sections_scrubs_and_sorts(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    now = time.time()
+    key = "traffic:main:443"
+    storage.set_alert_state(key, "critical", changed_at=now - 60, escalated=True)
+    storage.mute(key, 600)
+    storage.set_alert_candidate(key, "warning", seen=3, first_seen=now - 120)
+    storage.record_false_positive(key)
+    storage.enqueue_alert(
+        state_key=key,
+        rule="traffic",
+        severity="critical",
+        title="Traffic spike token=abc",
+        detail="https://panel/sub?token=abc",
+        resolve="limit the client",
+    )
+    outbox_id = storage.list_outbox()[0]["id"]
+    storage.retry_alert(outbox_id, "token=abc Bearer abcdef123456", 0.0)
+
+    storage.audit(
+        "reboot",
+        telegram_id=123456789,
+        params={"args": ["x-ui"], "token": "supersecret", "key": key},
+        ok=False,
+        result="failed token=abc Bearer abcdef123456",
+    )
+    storage.audit("login", telegram_id=999, params={"note": "unrelated"}, result="ok")
+    storage.conn.execute(
+        "UPDATE audit_log SET ts = ? WHERE action = 'login'", (now - 400 * 3600,)
+    )
+
+    for ts in (now - 3600, now - 60):
+        storage.record_sample(
+            SystemMetrics(
+                cpu_percent=91.5,
+                mem_percent=70.0,
+                mem_total_bytes=1024**3,
+                swap_percent=1.0,
+                disk_percent=88.0,
+                disk_free_bytes=10**9,
+                load1=4.2,
+                uptime_seconds=1000.0,
+                tcp_connections=12,
+                net_sent_bytes=0,
+                net_recv_bytes=0,
+                inode_percent=5.0,
+                collected_at=ts,
+            )
+        )
+
+    response = client.get(f"/api/incident?key={key}&hours=24")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["alert"]["key"] == key
+    assert data["alert"]["states"][0]["key"] == key
+    assert data["alert"]["outbox"][0]["state_key"] == key
+    assert data["alert"]["mutes"][0]["key"] == key
+    assert data["alert"]["candidates"][0]["key"] == key
+    assert data["alert"]["feedback"][0]["key"] == key
+    assert len(data["metrics"]) == 2
+    assert all(
+        isinstance(value, (int, float))
+        for sample in data["metrics"]
+        for value in sample["values"].values()
+    )
+    assert [entry["action"] for entry in data["audit"]] == ["reboot"]
+    assert data["audit"][0]["source"] == "bot"
+    assert data["summary"]["alerts"] == 5
+    assert data["summary"]["audit"] == 1
+    assert data["summary"]["order"] == "desc"
+    assert data["terminal"] == {
+        "available": False,
+        "error": "",
+        "sessions": [],
+        "audit": [],
+    }
+    assert "supersecret" not in response.text
+    assert "token=abc" not in response.text
+    assert "Bearer abcdef123456" not in response.text
+    assert data["audit"][0]["telegram_id"] == "…6789"
+    assert data["audit"][0]["params"]["token"] == "***"
+
+    stamps = [event["ts"] for event in data["timeline"]]
+    assert stamps == sorted(stamps, reverse=True)
+    assert {
+        "alert",
+        "outbox",
+        "mute",
+        "candidate",
+        "feedback",
+        "metric",
+        "audit",
+    } <= {event["type"] for event in data["timeline"]}
+    assert "token=***" in str(data["timeline"])
+
+
+def test_incident_api_terminal_is_sanitized_and_optional(
+    make_settings: Callable[..., Settings],
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = _mini_app(
+        make_settings, storage, terminal_origin="https://term.example.com"
+    )
+    now = time.time()
+
+    async def fake_call(
+        method: str,
+        path_query: str,
+        *,
+        secret: str,
+        body: bytes = b"",
+        base_url: str = "",
+    ) -> dict[str, object]:
+        if "sessions" in path_query:
+            return {
+                "sessions": [
+                    {
+                        "user_id": 123456789,
+                        "root": True,
+                        "opened_at": now - 60,
+                        "age": 60,
+                        "client": "web token=abc",
+                    }
+                ]
+            }
+        return {
+            "entries": [
+                {
+                    "id": 1,
+                    "ts": now - 30,
+                    "telegram_id": 123456789,
+                    "action": "terminal_open",
+                    "ok": True,
+                    "params": {"token": "supersecret", "user_id": 123456789},
+                    "result": "token=abc",
+                }
+            ]
+        }
+
+    monkeypatch.setattr("stacksentry.webapp.terminal_admin_call", fake_call)
+    response = client.get("/api/incident?key=disk")
+    assert response.status_code == 200
+    data = response.json()
+    session = data["terminal"]["sessions"][0]
+    assert session["telegram_id"] == "…6789"
+    assert session["id"] != "123456789"
+    assert "abc" not in session["client"]
+    assert data["terminal"]["audit"][0]["params"]["token"] == "***"
+    assert data["terminal"]["audit"][0]["telegram_id"] == "…6789"
+    assert data["terminal"]["available"] is True
+    assert data["summary"]["terminal_available"] is True
+    assert "terminal" in {event["type"] for event in data["timeline"]}
+    assert "supersecret" not in response.text
+    assert "token=abc" not in response.text
+
+    async def broken_call(
+        method: str,
+        path_query: str,
+        *,
+        secret: str,
+        body: bytes = b"",
+        base_url: str = "",
+    ) -> dict[str, object]:
+        raise HTTPException(status_code=503, detail="терминал недоступен")
+
+    monkeypatch.setattr("stacksentry.webapp.terminal_admin_call", broken_call)
+    fallback = client.get("/api/incident?key=disk")
+    assert fallback.status_code == 200
+    body = fallback.json()
+    assert body["terminal"]["sessions"] == []
+    assert body["terminal"]["audit"] == []
+    assert body["terminal"]["available"] is False
+    assert body["terminal"]["error"]
+    assert body["summary"]["terminal_available"] is False
+
+
+def test_incident_api_reports_storage_errors_as_503(
+    make_settings: Callable[..., Settings],
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise sqlite3.OperationalError("state.db is gone")
+
+    monkeypatch.setattr(storage, "list_alert_states", broken)
+    assert client.get("/api/incident?key=disk").status_code == 503
 
 
 def test_traffic_api_reports_deltas_growth_and_forecast(
@@ -975,6 +1202,25 @@ def test_mini_app_has_alerts_tab() -> None:
     assert "syncBackButton" in js
     assert "HapticFeedback" in js
     assert "subs-filter" in js
+
+
+def test_mini_app_has_incident_timeline() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "data-incident-key" in js
+    assert "function loadIncident(" in js
+    assert "function renderIncidentDetail(" in js
+    assert "function renderIncidentBody(" in js
+    assert "/api/incident?" in js
+    assert 'kind === "incident"' in js
+    assert 'openDetail("incident"' in js
+    assert "incidentToken" in js
+    assert "timeline" in js
+    assert "Единая лента инцидента" in js
+    assert "Incident timeline" in js
 
 
 def test_mini_app_has_traffic_analytics() -> None:

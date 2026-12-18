@@ -61,6 +61,23 @@ SEARCH_MAX_QUERY = 128
 SEARCH_DEFAULT_LIMIT = 20
 SEARCH_MAX_LIMIT = 50
 REPORT_ITEM_LIMIT = 200
+INCIDENT_KEY_MAX = 200
+INCIDENT_HOURS_MAX = 168
+INCIDENT_METRICS_LIMIT = 200
+INCIDENT_AUDIT_LIMIT = 100
+INCIDENT_TIMELINE_LIMIT = 300
+INCIDENT_ACTION_HINTS = (
+    "alert",
+    "mute",
+    "escalat",
+    "notify",
+    "reboot",
+    "restart",
+    "service",
+    "panel",
+    "terminal",
+    "update",
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +277,99 @@ def _audit_entry(row: sqlite3.Row) -> dict[str, Any]:
     entry = audit_json(row)
     entry["params"] = _mask_id_params(entry["params"])
     return entry
+
+
+def _incident_audit_entry(row: sqlite3.Row, source: str) -> dict[str, Any]:
+    entry = _audit_entry(row)
+    entry["source"] = source
+    return entry
+
+
+def _incident_matches(key: str, action: str, params: object, result: object) -> bool:
+    haystack = " ".join(str(value or "") for value in (action, params, result)).lower()
+    if key.lower() in haystack:
+        return True
+    lowered = action.lower()
+    return any(hint in lowered for hint in INCIDENT_ACTION_HINTS)
+
+
+def _numeric_fields(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        str(name): row[name]
+        for name in row.keys()  # noqa: SIM118 — sqlite3.Row итерируется значениями
+        if isinstance(row[name], (int, float)) and not isinstance(row[name], bool)
+    }
+
+
+def _incident_ts(value: object) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return 0.0
+
+
+def _incident_event(
+    ts: float, kind: str, title: str, details: dict[str, Any]
+) -> dict[str, Any]:
+    moment = float(ts)
+    return {
+        "ts": round(moment, 3),
+        "type": kind,
+        "title": scrub_text(str(title))[:200],
+        "details": safe_value(details),
+    }
+
+
+def _safe_terminal_sessions(payload: Any, secret: str) -> list[dict[str, Any]]:
+    raw = payload.get("sessions", []) if isinstance(payload, dict) else []
+    sessions: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            target_id = int(item.get("user_id", 0))
+        except (TypeError, ValueError):
+            continue
+        if target_id <= 0:
+            continue
+        sessions.append(
+            {
+                "id": terminal_session_id(secret, target_id),
+                "telegram_id": mask_telegram_id(target_id),
+                "root": bool(item.get("root")),
+                "opened_at": float(item.get("opened_at") or 0.0),
+                "age": float(item.get("age") or 0.0),
+                "client": scrub_text(str(item.get("client") or "")),
+            }
+        )
+    return sessions
+
+
+def _safe_terminal_audit(payload: Any) -> list[dict[str, Any]]:
+    raw = payload.get("entries", []) if isinstance(payload, dict) else []
+    entries: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            entry_id = int(item.get("id", 0))
+            ts = float(item.get("ts") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        params = scrub_params(item.get("params"))
+        entries.append(
+            {
+                "id": entry_id,
+                "ts": ts,
+                "telegram_id": mask_telegram_id(item.get("telegram_id")),
+                "action": scrub_text(str(item.get("action") or "")),
+                "ok": bool(item.get("ok")),
+                "params": _mask_id_params(params),
+                "result": scrub_text(str(item["result"]))
+                if item.get("result")
+                else None,
+            }
+        )
+    return entries
 
 
 def _matches_row(query: str, row: sqlite3.Row) -> bool:
@@ -603,6 +713,7 @@ def create_app(
     terminal_limiter = RateLimiter(limit=30, window=60.0)
     search_limiter = RateLimiter(limit=30, window=60.0)
     report_limiter = RateLimiter(limit=30, window=60.0)
+    incident_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -1562,6 +1673,305 @@ def create_app(
         except (sqlite3.Error, OSError) as exc:
             raise HTTPException(status_code=503, detail="алерты недоступны") from exc
 
+    @app.get("/api/incident")
+    async def incident(
+        request: Request,
+        key: str = "",
+        hours: int = 24,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        """Единая лента инцидента: всё, что относится к ключу правила.
+
+        События отсортированы по убыванию ``ts`` (сначала свежие), чтобы
+        первопричину было видно сразу под заголовком.
+        """
+        client = request.client.host if request.client else "unknown"
+        if not incident_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        raw_key = key
+        key = key.strip()
+        if (
+            not key
+            or len(key) > INCIDENT_KEY_MAX
+            or any(ord(char) < 32 for char in raw_key)
+        ):
+            raise HTTPException(status_code=400, detail="некорректный ключ алерта")
+        hours = max(1, min(hours, INCIDENT_HOURS_MAX))
+        now = time.time()
+        since = now - hours * 3600
+
+        def gather() -> dict[str, Any]:
+            stores: list[tuple[Storage, str]] = (
+                [(analytics, "bot")]
+                if analytics is storage
+                else [(analytics, "bot"), (storage, "webapp")]
+            )
+            sections: dict[str, list[dict[str, Any]]] = {
+                "states": [],
+                "outbox": [],
+                "mutes": [],
+                "candidates": [],
+                "feedback": [],
+            }
+            seen: dict[str, set[str]] = {name: set() for name in sections}
+
+            def append(section: str, row: sqlite3.Row, ident: str) -> None:
+                item = row_json(row)
+                marker = str(item.get(ident) or "")
+                if marker and marker in seen[section]:
+                    return
+                if marker:
+                    seen[section].add(marker)
+                sections[section].append(item)
+
+            for store, _source in stores:
+                for row in store.list_alert_states(500):
+                    if str(row["key"]) == key:
+                        append("states", row, "key")
+                for row in store.list_outbox(500):
+                    if str(row["state_key"]) == key:
+                        append("outbox", row, "id")
+                for row in store.list_mutes(500, active_only=False):
+                    if str(row["key"]) == key:
+                        append("mutes", row, "key")
+                for row in store.list_candidates(500):
+                    if str(row["key"]) == key:
+                        append("candidates", row, "key")
+                for row in store.list_feedback(500):
+                    if str(row["key"]) == key:
+                        append("feedback", row, "key")
+
+            audit: list[dict[str, Any]] = []
+            for store, source in stores:
+                for row in store.recent_audit(INCIDENT_AUDIT_LIMIT):
+                    ts = float(row["ts"])
+                    if ts < since or ts > now:
+                        continue
+                    if not _incident_matches(
+                        key,
+                        str(row["action"] or ""),
+                        row["params"],
+                        row["result"],
+                    ):
+                        continue
+                    audit.append(_incident_audit_entry(row, source))
+            audit.sort(key=lambda item: (-float(item["ts"]), int(item["id"])))
+
+            series = analytics.get_series(since, min(hours, INCIDENT_METRICS_LIMIT))
+            if len(series) > INCIDENT_METRICS_LIMIT:
+                step = (
+                    len(series) + INCIDENT_METRICS_LIMIT - 1
+                ) // INCIDENT_METRICS_LIMIT
+                series = series[::step][:INCIDENT_METRICS_LIMIT]
+            metrics: list[dict[str, Any]] = []
+            for row in series:
+                values = _numeric_fields(row)
+                values.pop("bucket", None)
+                bucket = min(now, max(since, float(row["bucket"])))
+                metrics.append({"ts": round(bucket, 1), "values": values})
+
+            return {
+                "alert": {"key": key, **sections},
+                "metrics": metrics,
+                "audit": audit[:INCIDENT_AUDIT_LIMIT],
+            }
+
+        try:
+            data = await asyncio.to_thread(gather)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(
+                status_code=503, detail="лента инцидента недоступна"
+            ) from exc
+
+        terminal: dict[str, Any] = {
+            "available": False,
+            "error": "",
+            "sessions": [],
+            "audit": [],
+        }
+        if config.terminal_origin:
+            try:
+                payload = await terminal_admin_call(
+                    "GET",
+                    "/api/admin/sessions",
+                    secret=config.settings.telegram_token,
+                    base_url=config.terminal_admin_base,
+                )
+                terminal["sessions"] = _safe_terminal_sessions(payload, config.secret)
+            except Exception as exc:
+                logger.warning(
+                    "Не удалось прочитать сессии терминала: %s", type(exc).__name__
+                )
+                terminal["error"] = "сессии терминала недоступны"
+            try:
+                payload = await terminal_admin_call(
+                    "GET",
+                    f"/api/admin/audit?limit={INCIDENT_AUDIT_LIMIT}",
+                    secret=config.settings.telegram_token,
+                    base_url=config.terminal_admin_base,
+                )
+                terminal["audit"] = [
+                    {**entry, "source": "terminal"}
+                    for entry in _safe_terminal_audit(payload)
+                    if since <= entry["ts"] <= now
+                    and _incident_matches(
+                        key, entry["action"], entry["params"], entry["result"]
+                    )
+                ][:INCIDENT_AUDIT_LIMIT]
+            except Exception as exc:
+                logger.warning(
+                    "Не удалось прочитать журнал терминала: %s", type(exc).__name__
+                )
+                terminal["error"] = terminal["error"] or "журнал терминала недоступен"
+            terminal["available"] = bool(terminal["error"] == "")
+
+        events: list[dict[str, Any]] = []
+        for item in data["alert"]["states"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("changed_at")),
+                    "alert",
+                    str(item.get("key") or key),
+                    {
+                        "state": item.get("state"),
+                        "changed_at": item.get("changed_at"),
+                        "notified_at": item.get("notified_at"),
+                        "escalated": item.get("escalated"),
+                    },
+                )
+            )
+        for item in data["alert"]["outbox"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("created_at")),
+                    "outbox",
+                    str(item.get("title") or key),
+                    {
+                        "state_key": item.get("state_key"),
+                        "severity": item.get("severity"),
+                        "detail": item.get("detail"),
+                        "resolve": item.get("resolve"),
+                        "attempts": item.get("attempts"),
+                        "sent_at": item.get("sent_at"),
+                        "last_error": item.get("last_error"),
+                    },
+                )
+            )
+        for item in data["alert"]["mutes"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("until")),
+                    "mute",
+                    str(item.get("key") or key),
+                    {"state": item.get("state"), "until": item.get("until")},
+                )
+            )
+        for item in data["alert"]["candidates"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("updated_at")),
+                    "candidate",
+                    str(item.get("key") or key),
+                    {
+                        "state": item.get("state"),
+                        "seen": item.get("seen"),
+                        "first_seen": item.get("first_seen"),
+                    },
+                )
+            )
+        for item in data["alert"]["feedback"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("last_false_positive_at")),
+                    "feedback",
+                    str(item.get("key") or key),
+                    {"false_positive_count": item.get("false_positive_count")},
+                )
+            )
+        for item in data["metrics"]:
+            values = item["values"]
+            lead = ", ".join(
+                f"{name}={value}" for name, value in list(values.items())[:3]
+            )
+            events.append(
+                _incident_event(
+                    item["ts"],
+                    "metric",
+                    lead or "metrics",
+                    values,
+                )
+            )
+        for item in data["audit"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("ts")),
+                    "audit",
+                    str(item.get("action") or "audit"),
+                    {
+                        "source": item.get("source"),
+                        "telegram_id": item.get("telegram_id"),
+                        "ok": item.get("ok"),
+                        "params": item.get("params"),
+                        "result": item.get("result"),
+                    },
+                )
+            )
+        for item in terminal["sessions"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("opened_at")),
+                    "terminal",
+                    f"terminal · {item.get('telegram_id')}",
+                    {
+                        "id": item.get("id"),
+                        "root": item.get("root"),
+                        "client": item.get("client"),
+                        "opened_at": item.get("opened_at"),
+                        "age": item.get("age"),
+                    },
+                )
+            )
+        for item in terminal["audit"]:
+            events.append(
+                _incident_event(
+                    _incident_ts(item.get("ts")),
+                    "audit",
+                    str(item.get("action") or "audit"),
+                    {
+                        "source": item.get("source"),
+                        "telegram_id": item.get("telegram_id"),
+                        "ok": item.get("ok"),
+                        "params": item.get("params"),
+                        "result": item.get("result"),
+                    },
+                )
+            )
+        events.sort(key=lambda item: (-item["ts"], item["type"], item["title"]))
+        events = events[:INCIDENT_TIMELINE_LIMIT]
+
+        summary = {
+            "key": key,
+            "hours": hours,
+            "since": since,
+            "until": now,
+            "order": "desc",
+            "events": len(events),
+            "alerts": sum(
+                len(data["alert"][name])
+                for name in ("states", "outbox", "mutes", "candidates", "feedback")
+            ),
+            "metrics": len(data["metrics"]),
+            "audit": len(data["audit"]) + len(terminal["audit"]),
+            "terminal_sessions": len(terminal["sessions"]),
+            "terminal_available": terminal["available"],
+        }
+        return {
+            **data,
+            "terminal": terminal,
+            "timeline": events,
+            "summary": summary,
+        }
+
     @app.get("/api/audit")
     async def audit(
         request: Request,
@@ -1618,27 +2028,7 @@ def create_app(
             secret=config.settings.telegram_token,
             base_url=config.terminal_admin_base,
         )
-        raw = payload.get("sessions", []) if isinstance(payload, dict) else []
-        sessions_out: list[dict[str, Any]] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            try:
-                target_id = int(item.get("user_id", 0))
-            except (TypeError, ValueError):
-                continue
-            if target_id <= 0:
-                continue
-            sessions_out.append(
-                {
-                    "id": terminal_session_id(config.secret, target_id),
-                    "telegram_id": mask_telegram_id(target_id),
-                    "root": bool(item.get("root")),
-                    "opened_at": float(item.get("opened_at") or 0.0),
-                    "age": float(item.get("age") or 0.0),
-                    "client": scrub_text(str(item.get("client") or "")),
-                }
-            )
+        sessions_out = _safe_terminal_sessions(payload, config.secret)
         return {"sessions": sessions_out, "count": len(sessions_out)}
 
     @app.post("/api/terminal/sessions/terminate")
@@ -1711,30 +2101,7 @@ def create_app(
             secret=config.settings.telegram_token,
             base_url=config.terminal_admin_base,
         )
-        raw = payload.get("entries", []) if isinstance(payload, dict) else []
-        entries: list[dict[str, Any]] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            try:
-                entry_id = int(item.get("id", 0))
-                ts = float(item.get("ts") or 0.0)
-            except (TypeError, ValueError):
-                continue
-            params = scrub_params(item.get("params"))
-            entries.append(
-                {
-                    "id": entry_id,
-                    "ts": ts,
-                    "telegram_id": mask_telegram_id(item.get("telegram_id")),
-                    "action": scrub_text(str(item.get("action") or "")),
-                    "ok": bool(item.get("ok")),
-                    "params": _mask_id_params(params),
-                    "result": scrub_text(str(item["result"]))
-                    if item.get("result")
-                    else None,
-                }
-            )
+        entries = _safe_terminal_audit(payload)
         return {"entries": entries, "count": len(entries)}
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)

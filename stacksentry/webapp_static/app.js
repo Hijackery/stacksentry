@@ -116,6 +116,10 @@
     alertsData: null,
     alertsError: "",
     alertsToken: 0,
+    incidentData: null,
+    incidentError: "",
+    incidentToken: 0,
+    incidentHours: 24,
     pins: readPins(),
     dashboard: readDashboard(),
     dashboardOpen: false,
@@ -246,6 +250,14 @@
     "Терминал сервера": "Server terminal", "Активные сессии": "Active sessions",
     "Журнал терминала": "Terminal audit", "Сессия терминала завершена": "Terminal session terminated",
     "Завершить": "Terminate", "Завершить терминальную сессию?": "Terminate terminal session?",
+    "Единая лента инцидента": "Incident timeline", "Лента инцидента": "Incident timeline",
+    "Лента пуста": "Timeline is empty", "Окно": "Window", "Событий": "Events",
+    "Подробности": "Details", "Источник": "Source", "ч": "h",
+    "Алерт": "Alert", "Метрика": "Metric", "Терминал": "Terminal",
+    "Уведомление": "Notification", "Кандидат": "Candidate",
+    "Не удалось загрузить ленту": "Could not load the timeline",
+    "По этому ключу ничего не найдено в выбранном окне.": "Nothing found for this key in the selected window.",
+    "Окно инцидента": "Incident window", "Метрик": "Metrics",
   };
 
   function t(ru, en) {
@@ -1745,9 +1757,13 @@
     return "warn";
   }
 
+  function incidentAttrs(key) {
+    return `data-incident-key="${esc(key)}" role="button" tabindex="0"`;
+  }
+
   function alertStateRow(row) {
     const escalated = row.escalated ? ` · ${t("Эскалация", "Escalated")}` : "";
-    return `<div class="list-row">
+    return `<div class="list-row clickable" ${incidentAttrs(row.key)}>
       <span class="dot ${alertTone(row.state)}"></span>
       <div class="row-main">
         <span class="row-title">${esc(row.key)}</span>
@@ -1823,13 +1839,13 @@
       ? outbox.map(alertOutboxEntry).join("")
       : `<div class="hint">${t("Очередь пуста", "Queue is empty")}</div>`;
     const muteList = mutes.length
-      ? mutes.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.until))}</span></div><span class="chip">${esc(row.state || "—")}</span></div>`).join("")
+      ? mutes.map((row) => `<div class="list-row clickable" ${incidentAttrs(row.key)}><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.until))}</span></div><span class="chip">${esc(row.state || "—")}</span></div>`).join("")
       : `<div class="hint">${t("Нет заглушённых", "Nothing muted")}</div>`;
     const feedbackList = feedback.length
-      ? feedback.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.last_false_positive_at))}</span></div><span class="chip warn">${Number(row.false_positive_count || 0)}</span></div>`).join("")
+      ? feedback.map((row) => `<div class="list-row clickable" ${incidentAttrs(row.key)}><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.last_false_positive_at))}</span></div><span class="chip warn">${Number(row.false_positive_count || 0)}</span></div>`).join("")
       : `<div class="hint">${t("Нет данных", "No data")}</div>`;
     const candidateList = candidates.length
-      ? candidates.map((row) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.updated_at))} · ${Number(row.seen) || 0}</span></div><span class="chip ${alertTone(row.state)}">${esc(row.state)}</span></div>`).join("")
+      ? candidates.map((row) => `<div class="list-row clickable" ${incidentAttrs(row.key)}><div class="row-main"><span class="row-title">${esc(row.key)}</span><span class="row-sub">${esc(auditTime(row.updated_at))} · ${Number(row.seen) || 0}</span></div><span class="chip ${alertTone(row.state)}">${esc(row.state)}</span></div>`).join("")
       : `<div class="hint">${t("Кандидатов нет", "No candidates")}</div>`;
     body.className = "";
     body.innerHTML = `${chips}
@@ -1854,6 +1870,136 @@
         : (error.message || t("Алерты недоступны", "Alerts unavailable"));
     }
     renderAlertsBody();
+  }
+
+  const INCIDENT_TYPE_LABELS = {
+    alert: ["Алерт", "Alert"],
+    outbox: ["Уведомление", "Notification"],
+    mute: ["Заглушено", "Muted"],
+    candidate: ["Кандидат", "Candidate"],
+    feedback: ["Ложные срабатывания", "False positives"],
+    metric: ["Метрика", "Metric"],
+    audit: ["Аудит", "Audit"],
+    terminal: ["Терминал", "Terminal"],
+  };
+
+  function incidentTypeLabel(type) {
+    const pair = INCIDENT_TYPE_LABELS[type] || [String(type || "—"), String(type || "—")];
+    return t(pair[0], pair[1]);
+  }
+
+  function incidentEventTone(event) {
+    const details = event.details || {};
+    if (details.state === "critical" || details.severity === "critical") return "bad";
+    if (event.type === "alert" || event.type === "outbox" || event.type === "candidate") return "warn";
+    if (event.type === "audit" && details.ok === false) return "bad";
+    if (event.type === "terminal") return "warn";
+    return "ok";
+  }
+
+  function incidentDetailsHtml(details) {
+    if (!details || typeof details !== "object" || Array.isArray(details)) return "";
+    const parts = Object.entries(details)
+      .filter(([, value]) => value !== null && value !== undefined && value !== "")
+      .map(([key, value]) => {
+        const text = value && typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value);
+        return `<span class="timeline-detail"><span class="timeline-detail-key">${esc(key)}</span>${esc(text.slice(0, 180))}</span>`;
+      });
+    return parts.length ? `<div class="timeline-details">${parts.join("")}</div>` : "";
+  }
+
+  function incidentEventRow(event) {
+    const tone = incidentEventTone(event);
+    return `<div class="timeline-row">
+      <span class="dot ${tone}"></span>
+      <div class="row-main">
+        <span class="row-title">${esc(event.title || "—")}</span>
+        ${incidentDetailsHtml(event.details)}
+      </div>
+      <span class="timeline-side">
+        <span class="chip ${tone}">${esc(incidentTypeLabel(event.type))}</span>
+        <time>${esc(auditTime(event.ts))}</time>
+      </span>
+    </div>`;
+  }
+
+  function renderIncidentBody() {
+    const body = $("incident-body");
+    if (!body) return;
+    body.className = "";
+    body.removeAttribute("aria-busy");
+    if (state.incidentError) {
+      body.innerHTML = emptyState(
+        t("Не удалось загрузить ленту", "Could not load the timeline"),
+        state.incidentError,
+        `<button class="primary" type="button" data-incident-retry>${t("Повторить", "Retry")}</button>`,
+      );
+      return;
+    }
+    const data = state.incidentData;
+    if (!data) return;
+    const summary = data.summary || {};
+    const timeline = Array.isArray(data.timeline) ? data.timeline : [];
+    const terminal = data.terminal || {};
+    const head = `<section class="card">
+      <div class="card-head"><h2>${t("Единая лента инцидента", "Incident timeline")}</h2><span class="chip">${Number(summary.events || timeline.length)}</span></div>
+      <div class="kv">
+        <div class="kv-row"><span>${t("Окно", "Window")}</span><strong>${Number(summary.hours || state.incidentHours)} ${t("ч", "h")}</strong></div>
+        <div class="kv-row"><span>${t("Событий", "Events")}</span><strong>${Number(summary.events || 0)}</strong></div>
+        <div class="kv-row"><span>${t("Метрик", "Metrics")}</span><strong>${Number(summary.metrics || 0)}</strong></div>
+        <div class="kv-row"><span>${t("Аудит", "Audit")}</span><strong>${Number(summary.audit || 0)}</strong></div>
+        <div class="kv-row"><span>${t("Терминал", "Terminal")}</span><strong>${Number(summary.terminal_sessions || 0)}${summary.terminal_available ? "" : ` · ${t("Недоступен", "Unavailable")}`}</strong></div>
+      </div>
+      <p class="hint">${t("События отсортированы от новых к старым. Telegram ID скрыты, секреты вычищены.", "Events are ordered newest first. Telegram IDs are masked, secrets are scrubbed.")}</p>
+    </section>`;
+    const list = timeline.length
+      ? `<section class="card"><div class="list">${timeline.map(incidentEventRow).join("")}</div></section>`
+      : emptyState(
+        t("Лента пуста", "Timeline is empty"),
+        t("По этому ключу ничего не найдено в выбранном окне.", "Nothing found for this key in the selected window."),
+      );
+    body.innerHTML = head + list;
+    if (terminal.error) {
+      body.innerHTML += `<p class="hint">${t("Терминал недоступен", "Terminal unavailable")}: ${esc(terminal.error)}</p>`;
+    }
+  }
+
+  function renderIncidentDetail(key) {
+    const cached = state.incidentData;
+    const data = cached && cached.alert && cached.alert.key === key ? cached : null;
+    const states = (data && data.alert && data.alert.states) || [];
+    const severity = states.length ? String(states[0].state || "—") : "—";
+    const hours = state.incidentHours;
+    const segmented = [24, 168].map((value) => `<button type="button" data-incident-hours="${value}" class="${hours === value ? "active" : ""}">${value} ${t("ч", "h")}</button>`).join("");
+    return `${detailBack()}
+      ${renderHero(alertTone(severity), key, `${t("Состояние", "State")}: ${esc(severity)} · ${t("Окно", "Window")}: ${hours} ${t("ч", "h")}`, true)}
+      <div class="segmented" role="group" aria-label="${t("Окно инцидента", "Incident window")}">${segmented}</div>
+      <div id="incident-body" class="skeleton-stack" aria-busy="true">
+        <div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>
+      </div>`;
+  }
+
+  async function loadIncident(key) {
+    const token = ++state.incidentToken;
+    const body = $("incident-body");
+    if (!body) return;
+    body.className = "skeleton-stack";
+    body.setAttribute("aria-busy", "true");
+    try {
+      const data = await api(`/api/incident?key=${encodeURIComponent(key)}&hours=${state.incidentHours}`);
+      if (token !== state.incidentToken || !state.detail || state.detail.kind !== "incident" || state.detail.id !== key) return;
+      state.incidentData = data;
+      state.incidentError = "";
+    } catch (error) {
+      if (token !== state.incidentToken) return;
+      state.incidentData = null;
+      state.incidentError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Не удалось загрузить ленту", "Could not load the timeline"));
+    }
+    renderIncidentBody();
   }
 
   function auditTime(ts) {
@@ -2378,6 +2524,9 @@
       view.innerHTML = renderCheckDetail(Number(id));
     } else if (kind === "audit") {
       view.innerHTML = renderAuditDetail(Number(id));
+    } else if (kind === "incident") {
+      view.innerHTML = renderIncidentDetail(String(id));
+      await loadIncident(String(id));
     }
   }
 
@@ -2956,6 +3105,24 @@
       openDetail("check", Number(check.dataset.check));
       return;
     }
+    const incident = event.target.closest("[data-incident-key]");
+    if (incident) {
+      openDetail("incident", incident.dataset.incidentKey || "");
+      return;
+    }
+    const incidentHours = event.target.closest("[data-incident-hours]");
+    if (incidentHours) {
+      const value = Number(incidentHours.dataset.incidentHours);
+      state.incidentHours = [24, 168].includes(value) ? value : 24;
+      state.incidentData = null;
+      state.incidentError = "";
+      render();
+      return;
+    }
+    if (event.target.closest("[data-incident-retry]")) {
+      if (state.detail) loadIncident(String(state.detail.id));
+      return;
+    }
     if (event.target.closest("[data-audit-refresh]")) {
       loadAudit(true);
       return;
@@ -3077,6 +3244,14 @@
       state.historyHours = [24, 168, 720].includes(requested) ? requested : 24;
       render();
     }
+  });
+
+  view.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const row = event.target.closest("[data-incident-key]");
+    if (!row) return;
+    event.preventDefault();
+    openDetail("incident", row.dataset.incidentKey || "");
   });
 
   view.addEventListener("input", (event) => {

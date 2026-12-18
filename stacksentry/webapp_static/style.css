@@ -621,6 +621,19 @@ button.list-row:hover, .list-row.clickable:hover {
 .skeleton-card:first-child { height: 112px; }
 @keyframes shimmer { to { background-position: -220% 0; } }
 
+.timeline-row { align-items: flex-start; }
+.timeline-side {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  flex: 0 0 auto; color: var(--muted); font-size: 11px; white-space: nowrap;
+}
+.timeline-details {
+  display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px;
+  color: var(--muted); font-size: 11px;
+}
+.timeline-detail { max-width: 100%; overflow-wrap: anywhere; }
+.timeline-detail-key { color: var(--text); opacity: .75; }
+.timeline-detail-key::after { content: ": "; }
+
 @media (min-width: 640px) {
   .app-header { padding-left: 24px; padding-right: 24px; }
   .main { padding-left: 24px; padding-right: 24px; }

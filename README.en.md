@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.13.0**. The project is public:
+Current version: **1.14.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -688,6 +688,16 @@ Cards and list rows are clickable: a service opens its state and journal, a
 metric opens 24h/7d/30d history with p95 and peaks, a check shows the cause and
 what to do, and a subscription opens the client and traffic. The header has a
 single search across sections, services, and subscriptions.
+
+In Alerts, rule/mute/candidate/feedback rows open the **unified incident
+timeline**: `GET /api/incident?key=<alert_key>&hours=24` combines the rule
+state, notification queue, metric samples, audit entries and active terminal
+sessions in one event list. Events are ordered newest first; the window is
+clamped to 1–168 hours and the key is limited to 1–200 characters. Telegram IDs
+are masked and secrets are scrubbed; an unavailable terminal does not break the
+response — `terminal` and `summary` report the empty sections and the error.
+Response sections: `alert`, `metrics`, `audit`, `terminal`, `timeline`,
+`summary`.
 
 Updates can be requested from Help. The request goes to a shared queue,
 the bot asks for confirmation in Telegram, and 2FA requires a fresh code. The
