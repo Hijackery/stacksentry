@@ -193,6 +193,14 @@ class Settings:
     webapp_terminal_origin: str = ""
     webapp_metrics_token: str = ""
 
+    #: S3-совместимое хранилище для зашифрованных бэкапов (опционально).
+    backup_s3_endpoint: str = ""
+    backup_s3_bucket: str = ""
+    backup_s3_region: str = "us-east-1"
+    backup_s3_prefix: str = "stacksentry/"
+    backup_s3_access_key: str = ""
+    backup_s3_secret_key: str = ""
+
     #: Фоновая проверка новых версий StackSentry и уведомление админов.
     update_notify: bool = True
     update_check_interval: int = 21600
@@ -356,6 +364,12 @@ def _build_settings() -> Settings:
         webapp_session_ttl=env_int("WEBAPP_SESSION_TTL", 3600, minimum=300),
         webapp_terminal_origin=env_str("WEBAPP_TERMINAL_ORIGIN").strip().rstrip("/"),
         webapp_metrics_token=env_str("WEBAPP_METRICS_TOKEN").strip(),
+        backup_s3_endpoint=env_str("BACKUP_S3_ENDPOINT").strip().rstrip("/"),
+        backup_s3_bucket=env_str("BACKUP_S3_BUCKET").strip(),
+        backup_s3_region=env_str("BACKUP_S3_REGION", "us-east-1").strip(),
+        backup_s3_prefix=env_str("BACKUP_S3_PREFIX", "stacksentry/").strip(),
+        backup_s3_access_key=env_str("BACKUP_S3_ACCESS_KEY").strip(),
+        backup_s3_secret_key=env_str("BACKUP_S3_SECRET_KEY").strip(),
         update_notify=env_bool("UPDATE_NOTIFY", True),
         update_check_interval=env_int("UPDATE_CHECK_INTERVAL", 21600, minimum=3600),
         heartbeat_url=env_str("HEARTBEAT_URL").strip(),
@@ -603,6 +617,18 @@ def _validate(settings: Settings) -> list[str]:
         problems.append("WEBAPP_TERMINAL_ORIGIN должен начинаться с https://")
     if settings.webapp_metrics_token and len(settings.webapp_metrics_token) < 16:
         problems.append("WEBAPP_METRICS_TOKEN должен быть не короче 16 символов")
+    s3_keys = (
+        settings.backup_s3_endpoint,
+        settings.backup_s3_bucket,
+        settings.backup_s3_access_key,
+        settings.backup_s3_secret_key,
+    )
+    if any(s3_keys) and not all(s3_keys):
+        problems.append("BACKUP_S3_*: для S3 нужны endpoint, bucket, access и secret")
+    if settings.backup_s3_endpoint and not settings.backup_s3_endpoint.startswith(
+        ("https://", "http://127.0.0.1", "http://localhost")
+    ):
+        problems.append("BACKUP_S3_ENDPOINT должен быть https:// (или loopback http)")
     if settings.require_2fa and not settings.totp_secret:
         problems.append(
             "TOTP_REQUIRED=1, но TOTP_SECRET пуст — некому подтверждать действия"

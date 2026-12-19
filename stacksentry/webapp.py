@@ -31,6 +31,21 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__
+from .backup import (
+    RESTORE_TABLES,
+    BackupError,
+    collect_restore_rows,
+    config_diff,
+    decrypt_payload,
+    encrypt_payload,
+    load_dump,
+    make_payload,
+    s3_configured,
+    s3_object_key,
+    s3_put,
+    table_counts,
+    telegram_send,
+)
 from .monitor import Monitor
 from .settings import ConfigError, Settings, load_settings
 from .storage import Storage
@@ -68,6 +83,9 @@ INCIDENT_AUDIT_LIMIT = 100
 INCIDENT_TIMELINE_LIMIT = 300
 SESSION_LIST_LIMIT = 50
 SESSION_OPAQUE_LENGTH = 24
+BACKUP_MAX_FILE = 8 * 1024 * 1024
+BACKUP_PASSPHRASE_MIN = 8
+BACKUP_DELIVERY = ("download", "clipboard", "screen", "telegram", "s3")
 INCIDENT_ACTION_HINTS = (
     "alert",
     "mute",
@@ -703,6 +721,18 @@ class SessionRevokeRequest(BaseModel):
     id: str = Field(default="", max_length=128)
 
 
+class BackupExportRequest(BaseModel):
+    passphrase: str = Field(default="", max_length=256)
+    delivery: str = Field(default="download", max_length=16)
+
+
+class BackupImportRequest(BaseModel):
+    data: str = Field(default="", max_length=BACKUP_MAX_FILE)
+    passphrase: str = Field(default="", max_length=256)
+    dry_run: bool = True
+    confirm: bool = False
+
+
 class TerminalTerminateRequest(BaseModel):
     id: str = Field(default="", max_length=128)
 
@@ -748,6 +778,7 @@ def create_app(
     report_limiter = RateLimiter(limit=30, window=60.0)
     incident_limiter = RateLimiter(limit=30, window=60.0)
     session_limiter = RateLimiter(limit=30, window=60.0)
+    backup_limiter = RateLimiter(limit=10, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -1142,6 +1173,135 @@ def create_app(
             params={"app": "mini-app", "id": opaque},
         )
         return {"ok": True}
+
+    def backup_guard(request: Request, user_id: int) -> None:
+        client = request.client.host if request.client else "unknown"
+        if not backup_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        origin = request.headers.get("origin", "")
+        if config.public_origin and origin and origin != config.public_origin:
+            raise HTTPException(status_code=403, detail="чужой Origin")
+
+    @app.post("/api/backup/export")
+    async def backup_export(
+        request: Request,
+        body: BackupExportRequest,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        backup_guard(request, user_id)
+        if len(body.passphrase) < BACKUP_PASSPHRASE_MIN:
+            raise HTTPException(status_code=400, detail="слишком короткий пароль")
+        delivery = body.delivery.strip().lower()
+        if delivery not in BACKUP_DELIVERY:
+            raise HTTPException(status_code=400, detail="неизвестный способ сохранения")
+        if delivery == "s3" and not s3_configured(config.settings):
+            raise HTTPException(status_code=400, detail="S3-хранилище не настроено")
+        try:
+            dump = await asyncio.to_thread(storage.snapshot_sql)
+            payload = make_payload(dump, config.settings)
+            content = await asyncio.to_thread(encrypt_payload, payload, body.passphrase)
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="бэкап недоступен") from exc
+        filename = "stacksentry-backup-" + time.strftime("%Y%m%d-%H%M%S") + ".json"
+        destination = ""
+        if delivery == "s3":
+            key = s3_object_key(config.settings, filename)
+            try:
+                destination = await s3_put(
+                    config.settings, key, content.encode("utf-8")
+                )
+            except BackupError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+        elif delivery == "telegram":
+            try:
+                await telegram_send(config.settings, filename, content.encode("utf-8"))
+            except BackupError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+            destination = "telegram"
+        record_audit(
+            "backup_export",
+            telegram_id=user_id,
+            ok=True,
+            result="mini-app",
+            params={"app": "mini-app", "delivery": delivery},
+        )
+        result: dict[str, Any] = {
+            "delivery": delivery,
+            "filename": filename,
+            "size": len(content),
+        }
+        if delivery in {"download", "clipboard", "screen"}:
+            result["content"] = content
+        if destination:
+            result["destination"] = destination
+        return result
+
+    @app.post("/api/backup/import")
+    async def backup_import(
+        request: Request,
+        body: BackupImportRequest,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        backup_guard(request, user_id)
+        if body.dry_run and body.confirm:
+            raise HTTPException(status_code=400, detail="несовместимые параметры")
+        if not body.dry_run and not body.confirm:
+            raise HTTPException(status_code=400, detail="нужно подтверждение")
+        if len(body.passphrase) < BACKUP_PASSPHRASE_MIN or not body.data.strip():
+            raise HTTPException(status_code=400, detail="некорректный запрос")
+        try:
+            payload = await asyncio.to_thread(
+                decrypt_payload, body.data, body.passphrase
+            )
+            source = await asyncio.to_thread(load_dump, payload)
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            counts = await asyncio.to_thread(table_counts, source)
+            differences = config_diff(payload, config.settings)
+            raw_created = payload.get("created_at", 0.0)
+            created_at = (
+                float(raw_created) if isinstance(raw_created, (int, float)) else 0.0
+            )
+            app_version = str(payload.get("app", ""))[:32]
+            if body.dry_run:
+                result: dict[str, Any] = {
+                    "dry_run": True,
+                    "counts": counts,
+                    "config_diff": differences,
+                    "created_at": created_at,
+                    "app": app_version,
+                }
+            else:
+                rows = await asyncio.to_thread(collect_restore_rows, source)
+                applied = await asyncio.to_thread(
+                    storage.apply_backup_rows, rows, RESTORE_TABLES
+                )
+                result = {
+                    "dry_run": False,
+                    "applied": applied,
+                    "config_diff": differences,
+                    "created_at": created_at,
+                    "app": app_version,
+                }
+        except (BackupError, sqlite3.Error, KeyError) as exc:
+            raise HTTPException(status_code=400, detail="бэкап неприменим") from exc
+        finally:
+            await asyncio.to_thread(source.close)
+        record_audit(
+            "backup_import",
+            telegram_id=user_id,
+            ok=True,
+            result="mini-app",
+            params={
+                "app": "mini-app",
+                "dry_run": body.dry_run,
+                "tables": len(result["counts"] if body.dry_run else result["applied"]),
+            },
+        )
+        return result
 
     def logout_current(request: Request, response: Response, user_id: int) -> None:
         revoke_current_session(request, user_id)

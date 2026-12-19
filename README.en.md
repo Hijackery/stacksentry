@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.15.0**. The project is public:
+Current version: **1.16.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -661,6 +661,12 @@ over the file.
 | `WEBAPP_SECRET` | cookie signing secret (≥ 32 chars) |
 | `WEBAPP_SESSION_TTL` | Mini App session lifetime, seconds |
 | `WEBAPP_METRICS_TOKEN` | Bearer token for `/metrics` (empty: public) |
+| `BACKUP_S3_ENDPOINT` | HTTPS endpoint of an S3-compatible store (or loopback HTTP) |
+| `BACKUP_S3_BUCKET` | bucket for encrypted backups |
+| `BACKUP_S3_REGION` | SigV4 region (default `us-east-1`) |
+| `BACKUP_S3_PREFIX` | key prefix (default `stacksentry/`) |
+| `BACKUP_S3_ACCESS_KEY` | S3 access key |
+| `BACKUP_S3_SECRET_KEY` | S3 secret key (never logged or exported) |
 | `COMMAND_TIMEOUT` | allowlisted command timeout, seconds |
 | `COMMAND_ALLOWLIST` | safe diagnostic commands (aliases, see above) |
 | `STATE_PATH` | SQLite database |

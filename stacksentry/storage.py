@@ -1034,3 +1034,35 @@ class Storage:
                     (max(1, min(limit, 500)),),
                 ).fetchall()
             )
+
+    # ------------------------------------------------------------- backup
+
+    def snapshot_sql(self) -> str:
+        with self._lock:
+            return "\n".join(self.conn.iterdump())
+
+    def apply_backup_rows(
+        self,
+        tables: dict[str, list[tuple[Any, ...]]],
+        columns: dict[str, tuple[str, ...]],
+    ) -> dict[str, int]:
+        """Атомарно заменить состояние whitelisted таблиц из бэкапа."""
+        applied: dict[str, int] = {}
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                for table, rows in tables.items():
+                    names = columns[table]
+                    placeholders = ", ".join("?" for _ in names)
+                    self.conn.execute(f"DELETE FROM {table}")
+                    self.conn.executemany(
+                        f"INSERT INTO {table} ({', '.join(names)}) "
+                        f"VALUES ({placeholders})",
+                        rows,
+                    )
+                    applied[table] = len(rows)
+                self.conn.execute("COMMIT")
+            except Exception:
+                self.conn.execute("ROLLBACK")
+                raise
+        return applied

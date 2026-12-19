@@ -441,6 +441,12 @@ button.list-row:hover, .list-row.clickable:hover {
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: transparent; color: var(--muted); font-weight: 600;
 }
+.file-button { display: inline-flex; align-items: center; cursor: pointer; }
+.backup-text {
+  width: 100%; margin-top: 8px; padding: 8px; resize: vertical;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--muted); font-size: 11px;
+}
 .link-button {
   display: inline-flex; align-items: center; gap: 5px;
   min-height: 36px; padding: 0; border: 0; background: transparent;
