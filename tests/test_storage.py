@@ -286,3 +286,38 @@ def test_replay_claim_is_durable_across_connections(storage: Storage) -> None:
         assert second.allow("42:654321") is True
     finally:
         reopened.close()
+
+
+def test_webapp_sessions_roundtrip(storage: Storage) -> None:
+    now = time.time()
+    storage.register_webapp_session(
+        "first",
+        42,
+        user_agent="Telegram/1",
+        client_ip="10.0.0.7",
+        created_at=now,
+    )
+    storage.register_webapp_session("other-user", 7, created_at=now + 1)
+
+    rows = storage.list_webapp_sessions(42)
+    assert [row["jti"] for row in rows] == ["first"]
+    assert rows[0]["user_agent"] == "Telegram/1"
+    assert rows[0]["client_ip"] == "10.0.0.7"
+    assert rows[0]["last_seen"] == now
+
+    assert storage.touch_webapp_session("first", at=now + 5) is True
+    assert storage.touch_webapp_session("legacy-cookie") is False
+    assert storage.list_webapp_sessions(42)[0]["last_seen"] == now + 5
+
+    assert storage.revoke_webapp_session("first", 7) is False
+    assert storage.revoke_webapp_session("first", 42) is True
+    assert storage.list_webapp_sessions(42) == []
+
+    storage.register_webapp_session("logout", 42, created_at=now)
+    storage.revoke_session("logout", user_id=42)
+    assert storage.is_session_revoked("logout")
+    assert storage.list_webapp_sessions(42) == []
+
+    storage.register_webapp_session("stale", 42, created_at=now - 100)
+    storage.prune_webapp_sessions(now - 10)
+    assert storage.list_webapp_sessions(42) == []

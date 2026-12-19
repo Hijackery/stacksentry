@@ -66,6 +66,8 @@ INCIDENT_HOURS_MAX = 168
 INCIDENT_METRICS_LIMIT = 200
 INCIDENT_AUDIT_LIMIT = 100
 INCIDENT_TIMELINE_LIMIT = 300
+SESSION_LIST_LIMIT = 50
+SESSION_OPAQUE_LENGTH = 24
 INCIDENT_ACTION_HINTS = (
     "alert",
     "mute",
@@ -339,6 +341,28 @@ def _safe_terminal_sessions(payload: Any, secret: str) -> list[dict[str, Any]]:
                 "opened_at": float(item.get("opened_at") or 0.0),
                 "age": float(item.get("age") or 0.0),
                 "client": scrub_text(str(item.get("client") or "")),
+            }
+        )
+    return sessions
+
+
+def _safe_webapp_sessions(
+    rows: list[sqlite3.Row], secret: str, current_jti: str
+) -> list[dict[str, Any]]:
+    sessions: list[dict[str, Any]] = []
+    for row in rows:
+        jti = str(row["jti"])
+        sessions.append(
+            {
+                "id": session_opaque_id(secret, jti),
+                "telegram_id": mask_telegram_id(row["user_id"]),
+                "created_at": float(row["created_at"]),
+                "last_seen": float(row["last_seen"]),
+                "user_agent": scrub_text(str(row["user_agent"]))[:256],
+                "client_ip": (
+                    mask_telegram_id(row["client_ip"]) if row["client_ip"] else "—"
+                ),
+                "current": bool(current_jti and hmac.compare_digest(current_jti, jti)),
             }
         )
     return sessions
@@ -628,6 +652,11 @@ def csrf_token(secret: str, jti: str) -> str:
     return _sign(secret, f"csrf:{jti}")
 
 
+def session_opaque_id(secret: str, jti: str) -> str:
+    """В API светим только HMAC-хвост jti, а не сам идентификатор сессии."""
+    return _sign(secret, f"webapp-session:{jti}")[:SESSION_OPAQUE_LENGTH]
+
+
 def verify_cookie(secret: str, cookie: str, *, now: float | None = None) -> int | None:
     payload = _cookie_payload(secret, cookie, now=now)
     return int(payload["uid"]) if payload is not None else None
@@ -668,6 +697,10 @@ class SessionRequest(BaseModel):
 
 class SessionTtl(BaseModel):
     ttl: int
+
+
+class SessionRevokeRequest(BaseModel):
+    id: str = Field(default="", max_length=128)
 
 
 class TerminalTerminateRequest(BaseModel):
@@ -714,6 +747,7 @@ def create_app(
     search_limiter = RateLimiter(limit=30, window=60.0)
     report_limiter = RateLimiter(limit=30, window=60.0)
     incident_limiter = RateLimiter(limit=30, window=60.0)
+    session_limiter = RateLimiter(limit=30, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -795,9 +829,24 @@ def create_app(
                 ) from exc
             if revoked:
                 raise HTTPException(status_code=401, detail="сессия завершена")
+            try:
+                # Legacy-cookie без записи в таблице остаётся рабочим.
+                storage.touch_webapp_session(jti)
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning("Не удалось обновить время сессии: %s", exc)
         return uid
 
-    def set_session_cookie(response: Response, user_id: int, ttl: int) -> str:
+    def set_session_cookie(
+        response: Response,
+        user_id: int,
+        ttl: int,
+        *,
+        request: Request | None = None,
+    ) -> str:
+        previous = ""
+        if request is not None:
+            old_cookie = request.cookies.get(COOKIE_NAME, "")
+            previous = cookie_jti(config.secret, old_cookie) or "" if old_cookie else ""
         cookie = issue_cookie(config.secret, user_id, ttl)
         response.set_cookie(
             COOKIE_NAME,
@@ -809,7 +858,23 @@ def create_app(
             samesite="none" if config.public_origin else "lax",
             path="/",
         )
-        return cookie_jti(config.secret, cookie) or ""
+        jti = cookie_jti(config.secret, cookie) or ""
+        try:
+            storage.register_webapp_session(
+                jti,
+                user_id,
+                user_agent=request.headers.get("user-agent", "") if request else "",
+                client_ip=(
+                    request.client.host
+                    if request is not None and request.client is not None
+                    else ""
+                ),
+            )
+            if previous and previous != jti:
+                storage.revoke_webapp_session(previous, user_id)
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("Не удалось зарегистрировать сессию: %s", exc)
+        return jti
 
     def delete_session_cookie(response: Response) -> None:
         response.delete_cookie(
@@ -830,7 +895,7 @@ def create_app(
         except (sqlite3.Error, OSError) as exc:
             logger.warning("Не удалось отозвать сессию: %s", exc)
 
-    def record_login(
+    def record_audit(
         action: str,
         *,
         telegram_id: int | None,
@@ -838,7 +903,7 @@ def create_app(
         result: str,
         params: dict[str, Any] | None = None,
     ) -> None:
-        """Вход пишем в журнал, но сбой журнала не должен ломать аутентификацию."""
+        """Пишем действие в журнал, но сбой журнала не ломает ответ."""
         try:
             storage.audit(
                 action,
@@ -860,7 +925,7 @@ def create_app(
     ) -> dict[str, Any]:
         client = request.client.host if request.client else "unknown"
         if not preauth_limiter.allow(client):
-            record_login(
+            record_audit(
                 "denied",
                 telegram_id=None,
                 ok=False,
@@ -869,14 +934,14 @@ def create_app(
             raise HTTPException(status_code=429, detail="слишком много попыток")
         origin = request.headers.get("origin", "")
         if config.public_origin and origin and origin != config.public_origin:
-            record_login(
+            record_audit(
                 "denied", telegram_id=None, ok=False, result="вход: чужой Origin"
             )
             raise HTTPException(status_code=403, detail="чужой Origin")
         try:
             user = validate_init_data(body.init_data, config.settings.telegram_token)
         except Exception as exc:  # noqa: BLE001 — безопасный текст
-            record_login(
+            record_audit(
                 "denied",
                 telegram_id=None,
                 ok=False,
@@ -885,7 +950,7 @@ def create_app(
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         user_id = int(user["id"])
         if user_id not in config.settings.admin_ids:
-            record_login(
+            record_audit(
                 "denied",
                 telegram_id=user_id,
                 ok=False,
@@ -904,7 +969,7 @@ def create_app(
                 )
             client = request.client.host if request.client else "unknown"
             if not totp_limiter.allow(f"{client}:{user_id}"):
-                record_login(
+                record_audit(
                     "denied",
                     telegram_id=user_id,
                     ok=False,
@@ -918,7 +983,7 @@ def create_app(
                     },
                 )
             if len(code) != 6 or not verify_totp(config.settings.totp_secret, code):
-                record_login(
+                record_audit(
                     "denied",
                     telegram_id=user_id,
                     ok=False,
@@ -932,7 +997,7 @@ def create_app(
                     },
                 )
             if not totp_replay.allow(f"{user_id}:{code}"):
-                record_login(
+                record_audit(
                     "denied",
                     telegram_id=user_id,
                     ok=False,
@@ -947,7 +1012,7 @@ def create_app(
                 )
         init_key = "init:" + hashlib.sha256(body.init_data.encode()).hexdigest()
         if not init_replay.allow(init_key):
-            record_login(
+            record_audit(
                 "denied",
                 telegram_id=user_id,
                 ok=False,
@@ -963,8 +1028,8 @@ def create_app(
         ttl = body.session_ttl or config.session_ttl
         if body.session_ttl and body.session_ttl not in SESSION_TTLS:
             raise HTTPException(status_code=400, detail="недопустимый срок сессии")
-        jti = set_session_cookie(response, user_id, ttl)
-        record_login(
+        jti = set_session_cookie(response, user_id, ttl, request=request)
+        record_audit(
             "login",
             telegram_id=user_id,
             ok=True,
@@ -998,20 +1063,90 @@ def create_app(
 
     @app.post("/api/session/ttl")
     async def session_ttl(
-        body: SessionTtl, response: Response, user_id: int = Depends(current_user)
+        request: Request,
+        body: SessionTtl,
+        response: Response,
+        user_id: int = Depends(current_user),
     ) -> dict[str, Any]:
         if body.ttl not in SESSION_TTLS:
             raise HTTPException(status_code=400, detail="недопустимый срок сессии")
-        jti = set_session_cookie(response, user_id, body.ttl)
+        jti = set_session_cookie(response, user_id, body.ttl, request=request)
         return {
             "session_ttl": body.ttl,
             "csrf": csrf_token(config.secret, jti) if jti else "",
         }
 
+    @app.get("/api/sessions")
+    async def sessions(
+        request: Request, user_id: int = Depends(current_user)
+    ) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        if not session_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        current_jti = cookie_jti(config.secret, cookie) if cookie else ""
+        try:
+            rows = await asyncio.to_thread(
+                storage.list_webapp_sessions, user_id, SESSION_LIST_LIMIT
+            )
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="сессии недоступны") from exc
+        items = _safe_webapp_sessions(rows, config.secret, current_jti or "")
+        return {"sessions": items, "count": len(items)}
+
+    @app.post("/api/sessions/revoke")
+    async def session_revoke(
+        request: Request,
+        body: SessionRevokeRequest,
+        user_id: int = Depends(current_user),
+    ) -> dict[str, bool]:
+        client = request.client.host if request.client else "unknown"
+        if not session_limiter.allow(f"{client}:{user_id}"):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        origin = request.headers.get("origin", "")
+        if config.public_origin and origin and origin != config.public_origin:
+            raise HTTPException(status_code=403, detail="чужой Origin")
+        opaque = body.id.strip()
+        if (
+            len(opaque) < 16
+            or len(opaque) > 64
+            or any(char not in "0123456789abcdef" for char in opaque)
+        ):
+            raise HTTPException(status_code=400, detail="некорректный идентификатор")
+        try:
+            rows = await asyncio.to_thread(
+                storage.list_webapp_sessions, user_id, SESSION_LIST_LIMIT * 2
+            )
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="сессии недоступны") from exc
+        target = ""
+        for row in rows:
+            jti = str(row["jti"])
+            if hmac.compare_digest(session_opaque_id(config.secret, jti), opaque):
+                target = jti
+                break
+        if not target:
+            raise HTTPException(status_code=404, detail="сессия не найдена")
+        try:
+            storage.revoke_session(target, user_id=user_id)
+            storage.prune_revoked_sessions(time.time() - 7 * 86400)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(
+                status_code=503, detail="не удалось завершить сессию"
+            ) from exc
+        record_audit(
+            "session_revoke",
+            telegram_id=user_id,
+            ok=True,
+            result="mini-app",
+            params={"app": "mini-app", "id": opaque},
+        )
+        return {"ok": True}
+
     def logout_current(request: Request, response: Response, user_id: int) -> None:
         revoke_current_session(request, user_id)
         delete_session_cookie(response)
-        record_login(
+        record_audit(
             "logout",
             telegram_id=user_id,
             ok=True,
@@ -1284,7 +1419,7 @@ def create_app(
         )
         state = scrub_text(result.state)[:80]
         if not result.found:
-            record_login(
+            record_audit(
                 "update_cancel",
                 telegram_id=user_id,
                 ok=False,
@@ -1295,7 +1430,7 @@ def create_app(
                 content={"ok": False, "state": "unknown", "detail": "запрос не найден"},
             )
         if not result.cancelled:
-            record_login(
+            record_audit(
                 "update_cancel",
                 telegram_id=user_id,
                 ok=False,
@@ -1309,7 +1444,7 @@ def create_app(
                     "detail": "обновление уже запущено или завершено",
                 },
             )
-        record_login(
+        record_audit(
             "update_cancel",
             telegram_id=user_id,
             ok=True,

@@ -39,6 +39,7 @@ from stacksentry.webapp import (
     WebAppConfig,
     create_app,
     issue_cookie,
+    session_opaque_id,
     verify_cookie,
 )
 
@@ -293,7 +294,7 @@ def test_incident_api_combines_sections_scrubs_and_sorts(
         "UPDATE audit_log SET ts = ? WHERE action = 'login'", (now - 400 * 3600,)
     )
 
-    for ts in (now - 3600, now - 60):
+    for ts in (now - 7200, now - 60):
         storage.record_sample(
             SystemMetrics(
                 cpu_percent=91.5,
@@ -675,6 +676,152 @@ def test_csrf_required_for_public_origin(
     rotated = changed.json()["csrf"]
     assert rotated and rotated != token
     assert client.get("/api/meta").json()["csrf"] == rotated
+
+
+def test_webapp_sessions_list_and_revoke(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="web-sessions")},
+        headers={"User-Agent": "TelegramBot/1 token=abc"},
+    )
+    assert login.status_code == 200, login.text
+    current = client.cookies.get("stacksentry_session")
+    assert current
+
+    sessions = client.get("/api/sessions")
+    assert sessions.status_code == 200, sessions.text
+    data = sessions.json()
+    assert data["count"] == 1
+    row = data["sessions"][0]
+    assert row["current"] is True
+    assert row["telegram_id"] == "…"
+    assert len(row["id"]) >= 16
+    assert "token=abc" not in row["user_agent"]
+    assert row["user_agent"].endswith("***")
+    assert row["client_ip"]
+    assert "testclient" not in row["client_ip"]
+
+    legacy = issue_cookie(SECRET, ADMIN_ID, 3600)
+    client.cookies.set("stacksentry_session", legacy)
+    assert client.get("/api/status").status_code == 200
+    legacy_list = client.get("/api/sessions")
+    assert legacy_list.status_code == 200
+    assert legacy_list.json()["sessions"][0]["current"] is False
+
+    client.cookies.set("stacksentry_session", current)
+    assert client.get("/api/sessions").json()["sessions"][0]["current"] is True
+    revoked = client.post("/api/sessions/revoke", json={"id": row["id"]})
+    assert revoked.status_code == 200, revoked.text
+    assert client.get("/api/status").status_code == 401
+    client.cookies.set("stacksentry_session", legacy)
+    assert client.get("/api/sessions").json()["count"] == 0
+    assert client.post("/api/sessions/revoke", json={"id": "z" * 24}).status_code == 400
+
+    actions = [
+        str(item["action"])
+        for item in storage.recent_audit(limit=10, action="session_revoke")
+    ]
+    assert actions == ["session_revoke"]
+
+
+def test_webapp_sessions_revoke_cannot_touch_foreign_session(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session",
+            json={"initData": _init_data(settings.telegram_token, nonce="foreign")},
+        ).status_code
+        == 200
+    )
+    storage.register_webapp_session("foreign-jti", 7, client_ip="10.0.0.7")
+    foreign_id = session_opaque_id(SECRET, "foreign-jti")
+
+    assert (
+        client.post("/api/sessions/revoke", json={"id": foreign_id}).status_code == 404
+    )
+    assert len(storage.list_webapp_sessions(7)) == 1
+    assert client.get("/api/sessions").json()["count"] == 1
+
+
+def test_webapp_sessions_are_rate_limited(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session",
+            json={
+                "initData": _init_data(settings.telegram_token, nonce="session-limit")
+            },
+        ).status_code
+        == 200
+    )
+    statuses = [client.get("/api/sessions").status_code for _ in range(31)]
+    assert statuses[:-1] == [200] * 30
+    assert statuses[-1] == 429
+    assert client.post("/api/sessions/revoke", json={"id": "a" * 24}).status_code == 429
+
+
+def test_webapp_sessions_revoke_requires_csrf(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    origin = "https://app.example.com"
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=origin
+    )
+    app = create_app(
+        _config(settings, origin=origin),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app, base_url="https://testserver")
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="session-csrf")},
+    )
+    assert login.status_code == 200, login.text
+    token = login.json()["csrf"]
+    body = {"id": "a" * 24}
+    assert client.post("/api/sessions/revoke", json=body).status_code == 403
+    assert (
+        client.post(
+            "/api/sessions/revoke",
+            json=body,
+            headers={"X-CSRF-Token": token, "Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/sessions/revoke",
+            json=body,
+            headers={"X-CSRF-Token": token},
+        ).status_code
+        == 404
+    )
 
 
 def test_logs_history_and_update_are_rate_limited(
@@ -1254,6 +1401,26 @@ def test_mini_app_has_update_center() -> None:
     assert "Центр обновлений" in js
     assert "tg.showConfirm" in js
     assert "UPDATE_STATE_LABELS" in js
+
+
+def test_mini_app_has_session_management() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "function renderMaintenance()" in js
+    assert "function webappSessionsBodyHtml()" in js
+    assert "function renderWebappSessionsBody()" in js
+    assert "function loadWebappSessions(" in js
+    assert "function revokeWebappSession(" in js
+    assert "function doRevokeWebappSession(" in js
+    assert '"/api/sessions"' in js
+    assert '"/api/sessions/revoke"' in js
+    assert "data-refresh-webapp-sessions" in js
+    assert "data-revoke-webapp-session" in js
+    assert "Активные сессии" in js
+    assert "Active sessions" in js
 
 
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:

@@ -878,4 +878,7 @@ class JobsMixin(BotBase):
         await asyncio.to_thread(
             self.storage.prune_alert_outbox, time.time() - 30 * 86400
         )
+        await asyncio.to_thread(
+            self.storage.prune_webapp_sessions, time.time() - 7 * 86400
+        )
         await asyncio.to_thread(prune_statuses, self.settings.update_spool_dir)
