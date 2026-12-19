@@ -711,17 +711,20 @@ def test_webapp_sessions_list_and_revoke(
     assert "testclient" not in row["client_ip"]
 
     legacy = issue_cookie(SECRET, ADMIN_ID, 3600)
+    client.cookies.clear()
     client.cookies.set("stacksentry_session", legacy)
     assert client.get("/api/status").status_code == 200
     legacy_list = client.get("/api/sessions")
     assert legacy_list.status_code == 200
     assert legacy_list.json()["sessions"][0]["current"] is False
 
+    client.cookies.clear()
     client.cookies.set("stacksentry_session", current)
     assert client.get("/api/sessions").json()["sessions"][0]["current"] is True
     revoked = client.post("/api/sessions/revoke", json={"id": row["id"]})
     assert revoked.status_code == 200, revoked.text
     assert client.get("/api/status").status_code == 401
+    client.cookies.clear()
     client.cookies.set("stacksentry_session", legacy)
     assert client.get("/api/sessions").json()["count"] == 0
     assert client.post("/api/sessions/revoke", json={"id": "z" * 24}).status_code == 400
