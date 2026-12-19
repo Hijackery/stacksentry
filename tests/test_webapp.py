@@ -10,7 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import pytest
 import respx
@@ -1005,7 +1005,7 @@ def test_backup_delivery_to_telegram_and_s3(
             json={"passphrase": "passphrase-123", "delivery": "s3"},
         )
         assert response.status_code == 200, response.text
-        assert "s3.example.com" in response.json()["destination"]
+        assert urlsplit(response.json()["destination"]).hostname == "s3.example.com"
         assert "content" not in response.json()
         assert route.called
 
