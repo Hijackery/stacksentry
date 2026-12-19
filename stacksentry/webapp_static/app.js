@@ -69,6 +69,12 @@
     theme: readThemePreference(),
     sessionInfo: null,
     sessionSaving: false,
+    webappSessions: null,
+    webappSessionsAt: 0,
+    webappSessionsLoading: false,
+    webappSessionsError: "",
+    webappSessionsToken: 0,
+    webappSessionRevoking: "",
     csrf: "",
     update: null,
     updateAt: 0,
@@ -1199,8 +1205,116 @@
         <div class="toolbar"><div class="select"><label class="sr-only" for="session-ttl">${t("Срок сессии", "Session duration")}</label><select id="session-ttl">${options}</select></div>
         <button class="primary" type="button" data-session-save ${state.sessionSaving ? "disabled" : ""}>${state.sessionSaving ? t("Сохраняю…", "Saving…") : t("Применить", "Apply")}</button></div>
         <p class="hint">${t("После истечения cookie нужно снова открыть Mini App из Telegram.", "When the cookie expires, open the Mini App from Telegram again.")}</p>
-      </section>
-      <section class="card"><div class="card-head"><h2>${t("Выход", "Sign out")}</h2></div><p class="hint">${t("Завершает текущую сессию в этом браузере.", "Ends the current session in this browser.")}</p><button class="ghost" type="button" data-session-logout>${t("Выйти", "Sign out")}</button></section>`;
+      </section>` +
+      `<section class="card">
+        <div class="card-head"><h2>${t("Активные сессии", "Active sessions")}</h2><button class="link-button" type="button" data-refresh-webapp-sessions${state.webappSessionsLoading ? " disabled" : ""}>${state.webappSessionsLoading ? t("Обновляю…", "Refreshing…") : t("Обновить", "Refresh")}</button></div>
+        <div id="webapp-sessions-body">${webappSessionsBodyHtml()}</div>
+      </section>` +
+      `<section class="card"><div class="card-head"><h2>${t("Выход", "Sign out")}</h2></div><p class="hint">${t("Завершает текущую сессию в этом браузере.", "Ends the current session in this browser.")}</p><button class="ghost" type="button" data-session-logout>${t("Выйти", "Sign out")}</button></section>`;
+  }
+
+  function webappSessionsBodyHtml() {
+    const data = state.webappSessions;
+    if (state.webappSessionsLoading && !data) {
+      return `<div class="hint">${t("Загрузка…", "Loading…")}</div>`;
+    }
+    if (state.webappSessionsError && !data) {
+      return emptyState(
+        t("Не удалось загрузить сессии", "Could not load sessions"),
+        state.webappSessionsError,
+        `<button class="primary" type="button" data-refresh-webapp-sessions>${t("Повторить", "Retry")}</button>`,
+      );
+    }
+    const sessions = (data && Array.isArray(data.sessions)) ? data.sessions : [];
+    const rows = sessions.length ? sessions.map((item) => {
+      const id = String(item.id || "");
+      return `<div class="list-row">
+        <span class="dot ${item.current ? "ok" : ""}"></span>
+        <div class="row-main">
+          <span class="row-title">${esc(item.user_agent || "—")}${item.current ? ` · ${esc(t("текущая", "current"))}` : ""}</span>
+          <span class="row-sub">${esc(t("Открыта", "Opened"))} ${esc(auditTime(item.created_at))} · ${esc(t("Была", "Last seen"))} ${esc(auditTime(item.last_seen))}${item.client_ip ? ` · ${esc(item.client_ip)}` : ""}</span>
+        </div>
+        <button class="ghost" type="button" data-revoke-webapp-session="${esc(id)}"${state.webappSessionRevoking === id ? " disabled" : ""}>${state.webappSessionRevoking === id ? t("Завершаю…", "Terminating…") : t("Завершить", "Terminate")}</button>
+      </div>`;
+    }).join("") : `<p class="hint">${t("Активных сессий нет.", "No active sessions.")}</p>`;
+    return `${state.webappSessionsError && data ? `<p class="hint">${esc(state.webappSessionsError)}</p>` : ""}
+      <div class="list">${rows}</div>`;
+  }
+
+  function renderWebappSessionsBody() {
+    const body = $("webapp-sessions-body");
+    if (!body) return;
+    body.innerHTML = webappSessionsBodyHtml();
+    const refresh = view.querySelector("[data-refresh-webapp-sessions]");
+    if (refresh && state.webappSessionsLoading) refresh.disabled = true;
+  }
+
+  async function loadWebappSessions(force = false) {
+    if (state.webappSessionsLoading) return;
+    if (!force && state.webappSessions && Date.now() - state.webappSessionsAt < 15000) return;
+    state.webappSessionsLoading = true;
+    const token = ++state.webappSessionsToken;
+    renderWebappSessionsBody();
+    try {
+      const payload = await api("/api/sessions");
+      if (token !== state.webappSessionsToken || state.active !== "maintenance") return;
+      state.webappSessions = payload;
+      state.webappSessionsError = "";
+      state.webappSessionsAt = Date.now();
+    } catch (error) {
+      if (token !== state.webappSessionsToken || state.active !== "maintenance") return;
+      state.webappSessionsError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Не удалось загрузить сессии", "Could not load sessions"));
+    } finally {
+      if (token === state.webappSessionsToken) {
+        state.webappSessionsLoading = false;
+        renderWebappSessionsBody();
+      }
+    }
+  }
+
+  function revokeWebappSession(id) {
+    if (!id || state.webappSessionRevoking) return;
+    const question = t("Завершить эту сессию Mini App?", "Terminate this Mini App session?");
+    const proceed = () => { doRevokeWebappSession(id); };
+    if (tg && typeof tg.showConfirm === "function") {
+      tg.showConfirm(question, (confirmed) => { if (confirmed) proceed(); });
+    } else if (window.confirm(question)) {
+      proceed();
+    }
+  }
+
+  async function doRevokeWebappSession(id) {
+    if (!id || state.webappSessionRevoking) return;
+    const sessions = (state.webappSessions && state.webappSessions.sessions) || [];
+    const wasCurrent = sessions.some((item) => item.id === id && item.current);
+    state.webappSessionRevoking = String(id);
+    renderWebappSessionsBody();
+    try {
+      await api("/api/sessions/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      showToast(t("Сессия завершена", "Session terminated"));
+      if (wasCurrent) {
+        location.reload();
+        return;
+      }
+      state.webappSessions = {
+        ...state.webappSessions,
+        sessions: sessions.filter((item) => item.id !== id),
+      };
+      state.webappSessions.count = state.webappSessions.sessions.length;
+      state.webappSessionsAt = 0;
+      await loadWebappSessions(true);
+    } catch (error) {
+      showToast(error.message || t("Не удалось завершить сессию", "Could not terminate session"));
+    } finally {
+      state.webappSessionRevoking = "";
+      renderWebappSessionsBody();
+    }
   }
 
   async function loadSessionInfo() {
@@ -2705,7 +2819,10 @@
       await loadTraffic();
     }
     else if (state.active === "subs") renderSubs();
-    else if (state.active === "maintenance") view.innerHTML = renderMaintenance();
+    else if (state.active === "maintenance") {
+      view.innerHTML = renderMaintenance();
+      setTimeout(() => loadWebappSessions(false), 0);
+    }
     else if (state.active === "diag") { view.innerHTML = renderDiagnostics(); if (state.terminalOrigin) setTimeout(() => loadTerminalAdmin(false), 0); }
     else if (state.active === "audit") {
       view.innerHTML = renderAuditShell();
@@ -3153,6 +3270,15 @@
     const terminateSession = event.target.closest("[data-terminate-session]");
     if (terminateSession) {
       terminateTerminalSession(terminateSession.dataset.terminateSession || "");
+      return;
+    }
+    if (event.target.closest("[data-refresh-webapp-sessions]")) {
+      loadWebappSessions(true);
+      return;
+    }
+    const revokeWebapp = event.target.closest("[data-revoke-webapp-session]");
+    if (revokeWebapp) {
+      revokeWebappSession(revokeWebapp.dataset.revokeWebappSession || "");
       return;
     }
     const logs = event.target.closest("[data-service-logs]");

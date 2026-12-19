@@ -105,6 +105,18 @@ CREATE TABLE IF NOT EXISTS revoked_sessions (
 CREATE INDEX IF NOT EXISTS idx_revoked_sessions_at
     ON revoked_sessions(revoked_at);
 
+CREATE TABLE IF NOT EXISTS webapp_sessions (
+    jti TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at REAL NOT NULL,
+    last_seen REAL NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    client_ip TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_webapp_sessions_user
+    ON webapp_sessions(user_id, last_seen);
+
 CREATE TABLE IF NOT EXISTS screen_state (
     chat_id INTEGER PRIMARY KEY,
     message_id INTEGER NOT NULL,
@@ -781,6 +793,7 @@ class Storage:
                 "(jti, revoked_at, user_id) VALUES (?, ?, ?)",
                 (jti, moment, user_id),
             )
+            self.conn.execute("DELETE FROM webapp_sessions WHERE jti = ?", (jti,))
 
     def is_session_revoked(self, jti: str) -> bool:
         with self._lock:
@@ -793,6 +806,71 @@ class Storage:
         with self._lock:
             self.conn.execute(
                 "DELETE FROM revoked_sessions WHERE revoked_at < ?", (older_than,)
+            )
+
+    # ----------------------------------------------------- webapp sessions
+
+    def register_webapp_session(
+        self,
+        jti: str,
+        user_id: int,
+        *,
+        user_agent: str = "",
+        client_ip: str = "",
+        created_at: float | None = None,
+    ) -> None:
+        moment = time.time() if created_at is None else created_at
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO webapp_sessions "
+                "(jti, user_id, created_at, last_seen, user_agent, client_ip) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(jti) DO UPDATE SET "
+                "last_seen = excluded.last_seen, "
+                "user_agent = excluded.user_agent, "
+                "client_ip = excluded.client_ip",
+                (
+                    jti,
+                    user_id,
+                    moment,
+                    moment,
+                    user_agent[:256],
+                    client_ip[:64],
+                ),
+            )
+
+    def touch_webapp_session(self, jti: str, *, at: float | None = None) -> bool:
+        moment = time.time() if at is None else at
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE webapp_sessions SET last_seen = ? WHERE jti = ?",
+                (moment, jti),
+            )
+            return cur.rowcount == 1
+
+    def list_webapp_sessions(self, user_id: int, limit: int = 50) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self.conn.execute(
+                    "SELECT jti, user_id, created_at, last_seen, user_agent, client_ip "
+                    "FROM webapp_sessions WHERE user_id = ? "
+                    "ORDER BY last_seen DESC LIMIT ?",
+                    (user_id, max(1, min(limit, 100))),
+                ).fetchall()
+            )
+
+    def revoke_webapp_session(self, jti: str, user_id: int) -> bool:
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM webapp_sessions WHERE jti = ? AND user_id = ?",
+                (jti, user_id),
+            )
+            return cur.rowcount == 1
+
+    def prune_webapp_sessions(self, older_than: float) -> None:
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM webapp_sessions WHERE last_seen < ?", (older_than,)
             )
 
     def recent_audit(
