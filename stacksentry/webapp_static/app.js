@@ -75,6 +75,10 @@
     webappSessionsError: "",
     webappSessionsToken: 0,
     webappSessionRevoking: "",
+    backupPassphrase: "",
+    backupFile: null,
+    backupBusy: "",
+    backupResult: null,
     csrf: "",
     update: null,
     updateAt: 0,
@@ -1210,6 +1214,25 @@
         <div class="card-head"><h2>${t("Активные сессии", "Active sessions")}</h2><button class="link-button" type="button" data-refresh-webapp-sessions${state.webappSessionsLoading ? " disabled" : ""}>${state.webappSessionsLoading ? t("Обновляю…", "Refreshing…") : t("Обновить", "Refresh")}</button></div>
         <div id="webapp-sessions-body">${webappSessionsBodyHtml()}</div>
       </section>` +
+      `<section class="card">
+        <div class="card-head"><h2>${t("Бэкап и восстановление", "Backup and restore")}</h2></div>
+        <p class="hint">${t("Экспорт state.db и настроек в зашифрованный файл. Конфигурацию после восстановления нужно сверить вручную.", "Export state.db and settings to an encrypted file. Review configuration manually after restore.")}</p>
+        <div class="toolbar"><div class="search"><label class="sr-only" for="backup-passphrase">${t("Пароль бэкапа", "Backup passphrase")}</label><input id="backup-passphrase" type="password" autocomplete="new-password" placeholder="${t("Пароль бэкапа", "Backup passphrase")}" value="${esc(state.backupPassphrase)}"></div></div>
+        <div class="toolbar"><div class="select"><label class="sr-only" for="backup-delivery">${t("Куда сохранить", "Save to")}</label><select id="backup-delivery">
+          <option value="download">${t("Скачать файл", "Download file")}</option>
+          <option value="clipboard">${t("В буфер обмена", "Copy to clipboard")}</option>
+          <option value="screen">${t("Показать текст", "Show text")}</option>
+          <option value="telegram">${t("Отправить в Telegram", "Send to Telegram")}</option>
+          <option value="s3">${t("Загрузить в S3", "Upload to S3")}</option>
+        </select></div></div>
+        <div class="toolbar">
+          <button class="ghost" type="button" data-backup-export${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "export" ? t("Готовлю…", "Preparing…") : t("Создать бэкап", "Create backup")}</button>
+          <label class="ghost file-button"><span id="backup-file-name">${state.backupFile ? esc(state.backupFile.name) : t("Выбрать файл", "Choose file")}</span><input id="backup-file" type="file" accept=".json,application/json" hidden></label>
+          <button class="ghost" type="button" data-backup-dry-run${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "dry" ? t("Проверяю…", "Checking…") : t("Проверить", "Check")}</button>
+          <button class="primary" type="button" data-backup-import${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "import" ? t("Восстанавливаю…", "Restoring…") : t("Восстановить", "Restore")}</button>
+        </div>
+        <div id="backup-result">${backupResultHtml()}</div>
+      </section>` +
       `<section class="card"><div class="card-head"><h2>${t("Выход", "Sign out")}</h2></div><p class="hint">${t("Завершает текущую сессию в этом браузере.", "Ends the current session in this browser.")}</p><button class="ghost" type="button" data-session-logout>${t("Выйти", "Sign out")}</button></section>`;
   }
 
@@ -1315,6 +1338,158 @@
       state.webappSessionRevoking = "";
       renderWebappSessionsBody();
     }
+  }
+
+  function backupResultHtml() {
+    const result = state.backupResult;
+    if (!result) {
+      return `<p class="hint">${t("Бэкап шифруется паролем: без него восстановить данные нельзя.", "The backup is encrypted with a passphrase: without it the data cannot be restored.")}</p>`;
+    }
+    if (result.error) return `<p class="hint">${esc(result.error)}</p>`;
+    if (result.kind === "export") {
+      const label = result.delivery === "s3"
+        ? t("Загружено в S3", "Uploaded to S3")
+        : t("Отправлено в Telegram", "Sent to Telegram");
+      return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
+    }
+    if (result.kind === "text") {
+      return `<p class="hint">${esc(result.note || "")}</p><textarea class="backup-text" readonly rows="4">${esc(result.text)}</textarea>`;
+    }
+    const entries = result.entries || [];
+    const rows = entries.length
+      ? entries.map((item) => `<div class="list-row"><div class="row-main"><span class="row-title">${esc(item.key)}</span><span class="row-sub">${esc(item.was)} → ${esc(item.now)}</span></div></div>`).join("")
+      : `<p class="hint">${t("Отличий в конфигурации нет.", "No configuration differences.")}</p>`;
+    const counts = result.counts || {};
+    const summary = Object.keys(counts).map((key) => `${esc(key)}: ${esc(String(counts[key]))}`).join(" · ");
+    return `<p class="hint">${result.restored ? esc(t("Состояние восстановлено.", "State restored.")) : esc(t("Проверка прошла: изменения не применены.", "Check passed: no changes applied."))}${summary ? ` · ${summary}` : ""}</p><div class="list">${rows}</div>`;
+  }
+
+  function renderBackupResult() {
+    const box = $("backup-result");
+    if (box) box.innerHTML = backupResultHtml();
+    const buttons = view.querySelectorAll("[data-backup-export], [data-backup-dry-run], [data-backup-import]");
+    buttons.forEach((button) => { button.disabled = Boolean(state.backupBusy); });
+  }
+
+  function backupRequest() {
+    const passphrase = state.backupPassphrase;
+    if (!passphrase || passphrase.length < 8) {
+      showToast(t("Пароль бэкапа: минимум 8 символов.", "Backup passphrase: at least 8 characters."));
+      return null;
+    }
+    return { passphrase };
+  }
+
+  async function exportBackup() {
+    const request = backupRequest();
+    if (!request || state.backupBusy) return;
+    const selector = $("backup-delivery");
+    request.delivery = (selector && selector.value) || "download";
+    state.backupBusy = "export";
+    renderBackupResult();
+    try {
+      const payload = await api("/api/backup/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (request.delivery === "download") {
+        downloadFile(payload.filename, payload.content, "application/json");
+        state.backupResult = {
+          kind: "export",
+          delivery: request.delivery,
+          filename: payload.filename,
+          size: payload.size,
+        };
+      } else if (request.delivery === "clipboard") {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(payload.content);
+          state.backupResult = {
+            kind: "text",
+            note: t("Зашифрованный бэкап скопирован в буфер обмена.", "Encrypted backup copied to clipboard."),
+            text: payload.content.slice(0, 4000),
+          };
+        } else {
+          state.backupResult = {
+            kind: "text",
+            note: t("Буфер недоступен — скопируйте текст вручную.", "Clipboard unavailable — copy the text manually."),
+            text: payload.content,
+          };
+        }
+      } else if (request.delivery === "screen") {
+        state.backupResult = {
+          kind: "text",
+          note: t("Зашифрованный бэкап (первые 4000 символов).", "Encrypted backup (first 4000 characters)."),
+          text: payload.content.slice(0, 4000),
+        };
+      } else {
+        state.backupResult = {
+          kind: "export",
+          delivery: request.delivery,
+          filename: payload.filename,
+          size: payload.size,
+          destination: payload.destination || "",
+        };
+      }
+      showToast(t("Бэкап готов", "Backup ready"));
+    } catch (error) {
+      state.backupResult = { error: error.message || t("Не удалось создать бэкап", "Could not create backup") };
+    } finally {
+      state.backupBusy = "";
+      renderBackupResult();
+    }
+  }
+
+  async function doImportBackup(dryRun) {
+    const request = backupRequest();
+    if (!request || !state.backupFile || state.backupBusy) return;
+    state.backupBusy = dryRun ? "dry" : "import";
+    renderBackupResult();
+    try {
+      const payload = await api("/api/backup/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          passphrase: request.passphrase,
+          data: state.backupFile.content,
+          dry_run: dryRun,
+          confirm: !dryRun,
+        }),
+      });
+      state.backupResult = {
+        kind: "import",
+        restored: !dryRun,
+        counts: dryRun ? payload.counts : payload.applied,
+        entries: payload.config_diff || [],
+      };
+      showToast(dryRun
+        ? t("Бэкап проверен", "Backup verified")
+        : t("Состояние восстановлено", "State restored"));
+      if (!dryRun) await loadWebappSessions(true);
+    } catch (error) {
+      state.backupResult = { error: error.message || t("Не удалось восстановить бэкап", "Could not restore backup") };
+    } finally {
+      state.backupBusy = "";
+      renderBackupResult();
+    }
+  }
+
+  function importBackup(dryRun) {
+    if (!state.backupFile) {
+      showToast(t("Сначала выберите файл бэкапа.", "Choose a backup file first."));
+      return;
+    }
+    if (!dryRun) {
+      const question = t("Восстановить состояние? Текущие правила алертов будут заменены.", "Restore state? Current alert rules will be replaced.");
+      const proceed = () => { doImportBackup(false); };
+      if (tg && typeof tg.showConfirm === "function") {
+        tg.showConfirm(question, (confirmed) => { if (confirmed) proceed(); });
+      } else if (window.confirm(question)) {
+        proceed();
+      }
+      return;
+    }
+    doImportBackup(true);
   }
 
   async function loadSessionInfo() {
@@ -3281,6 +3456,18 @@
       revokeWebappSession(revokeWebapp.dataset.revokeWebappSession || "");
       return;
     }
+    if (event.target.closest("[data-backup-export]")) {
+      exportBackup();
+      return;
+    }
+    if (event.target.closest("[data-backup-dry-run]")) {
+      importBackup(true);
+      return;
+    }
+    if (event.target.closest("[data-backup-import]")) {
+      importBackup(false);
+      return;
+    }
     const logs = event.target.closest("[data-service-logs]");
     if (logs) {
       const name = logs.dataset.serviceLogs || "";
@@ -3397,6 +3584,9 @@
         if (state.active === "audit" && !state.detail) loadAudit(true);
       }, 350);
     }
+    if (event.target.id === "backup-passphrase") {
+      state.backupPassphrase = event.target.value;
+    }
   });
 
   view.addEventListener("change", (event) => {
@@ -3418,6 +3608,16 @@
     if (event.target.id === "subs-filter") {
       state.subsFilter = event.target.value;
       applySubsFilter();
+    }
+    if (event.target.id === "backup-file") {
+      const file = event.target.files && event.target.files[0];
+      if (file) {
+        file.text().then((text) => {
+          state.backupFile = { name: String(file.name).slice(0, 120), content: text };
+          const name = $("backup-file-name");
+          if (name) name.textContent = state.backupFile.name;
+        }).catch(() => showToast(t("Не удалось прочитать файл", "Could not read file")));
+      }
     }
   });
 

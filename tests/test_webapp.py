@@ -13,10 +13,13 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
+import respx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from stacksentry import __version__
+from stacksentry.backup import decrypt_payload
 from stacksentry.models import (
     InboundSummary,
     MonitorSnapshot,
@@ -827,6 +830,229 @@ def test_webapp_sessions_revoke_requires_csrf(
     )
 
 
+def _backup_client(
+    make_settings: Callable[..., Settings], storage: Storage, **overrides: object
+) -> TestClient:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET, **overrides)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session",
+            json={"initData": _init_data(settings.telegram_token, nonce="backup")},
+        ).status_code
+        == 200
+    )
+    return client
+
+
+def test_backup_export_and_restore_dry_run(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client = _backup_client(make_settings, storage)
+    storage.set_alert_state("rule:cpu", "critical", changed_at=100.0)
+
+    response = client.post(
+        "/api/backup/export",
+        json={"passphrase": "passphrase-123", "delivery": "download"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["delivery"] == "download"
+    assert data["size"] > 100
+    assert "secret-token" not in data["content"]
+    payload = decrypt_payload(data["content"], "passphrase-123")
+    assert payload["config"]["language"] == "ru"
+
+    storage.set_alert_state("rule:cpu", "warning", changed_at=200.0)
+    dry = client.post(
+        "/api/backup/import",
+        json={"passphrase": "passphrase-123", "data": data["content"]},
+    )
+    assert dry.status_code == 200, dry.text
+    assert dry.json()["dry_run"] is True
+    assert dry.json()["counts"]["alert_state"] == 1
+    assert storage.list_alert_states()[0]["state"] == "warning"
+
+    restored = client.post(
+        "/api/backup/import",
+        json={
+            "passphrase": "passphrase-123",
+            "data": data["content"],
+            "dry_run": False,
+            "confirm": True,
+        },
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["applied"]["alert_state"] == 1
+    assert storage.list_alert_states()[0]["state"] == "critical"
+
+    assert len(storage.recent_audit(limit=10, action="backup_export")) == 1
+    assert len(storage.recent_audit(limit=10, action="backup_import")) == 2
+    params = [
+        str(item["params"])
+        for item in storage.recent_audit(limit=10)
+        if str(item["action"]) in {"backup_export", "backup_import"}
+    ]
+    assert all("passphrase-123" not in item for item in params)
+
+
+def test_backup_api_rejects_bad_input_and_unauthenticated(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    anonymous = TestClient(app)
+    assert (
+        anonymous.post(
+            "/api/backup/export", json={"passphrase": "passphrase-123"}
+        ).status_code
+        == 401
+    )
+
+    client = _backup_client(make_settings, storage)
+    assert (
+        client.post("/api/backup/export", json={"passphrase": "short"}).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/backup/export",
+            json={"passphrase": "passphrase-123", "delivery": "unknown"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/backup/export",
+            json={"passphrase": "passphrase-123", "delivery": "s3"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/backup/import",
+            json={"passphrase": "passphrase-123", "data": "{}"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/backup/import",
+            json={
+                "passphrase": "passphrase-123",
+                "data": "{}",
+                "dry_run": False,
+                "confirm": True,
+            },
+        ).status_code
+        == 400
+    )
+
+
+def test_backup_delivery_to_telegram_and_s3(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(
+        webapp_enabled=True,
+        webapp_secret=SECRET,
+        backup_s3_endpoint="https://s3.example.com",
+        backup_s3_bucket="backups",
+        backup_s3_access_key="access",
+        backup_s3_secret_key="secret",
+    )
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session",
+            json={"initData": _init_data(settings.telegram_token, nonce="delivery")},
+        ).status_code
+        == 200
+    )
+
+    with respx.mock:
+        route = respx.post(
+            "https://api.telegram.org/bot123456789:AAconftest/sendDocument"
+        ).mock(return_value=Response(200, json={"ok": True}))
+        response = client.post(
+            "/api/backup/export",
+            json={"passphrase": "passphrase-123", "delivery": "telegram"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["destination"] == "telegram"
+        assert "content" not in response.json()
+        assert route.called
+
+    with respx.mock:
+        route = respx.put(
+            url__regex=r"https://s3\.example\.com/backups/stacksentry/.*"
+        ).mock(return_value=Response(200))
+        response = client.post(
+            "/api/backup/export",
+            json={"passphrase": "passphrase-123", "delivery": "s3"},
+        )
+        assert response.status_code == 200, response.text
+        assert "s3.example.com" in response.json()["destination"]
+        assert "content" not in response.json()
+        assert route.called
+
+
+def test_backup_api_rate_limited_and_csrf(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client = _backup_client(make_settings, storage)
+    statuses = [
+        client.post(
+            "/api/backup/export", json={"passphrase": "passphrase-123"}
+        ).status_code
+        for _ in range(11)
+    ]
+    assert statuses[:-1] == [200] * 10
+    assert statuses[-1] == 429
+
+    origin = "https://app.example.com"
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=origin
+    )
+    app = create_app(
+        _config(settings, origin=origin),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    public = TestClient(app, base_url="https://testserver")
+    assert (
+        public.post(
+            "/api/session",
+            json={"initData": _init_data(settings.telegram_token, nonce="backup-csrf")},
+        ).status_code
+        == 200
+    )
+    body = {"passphrase": "passphrase-123"}
+    assert public.post("/api/backup/export", json=body).status_code == 403
+    token = public.get("/api/meta").json()["csrf"]
+    assert (
+        public.post(
+            "/api/backup/export",
+            json=body,
+            headers={"X-CSRF-Token": token, "Origin": "https://evil.example"},
+        ).status_code
+        == 403
+    )
+
+
 def test_logs_history_and_update_are_rate_limited(
     make_settings: Callable[..., Settings],
     storage: Storage,
@@ -1424,6 +1650,31 @@ def test_mini_app_has_session_management() -> None:
     assert "data-revoke-webapp-session" in js
     assert "Активные сессии" in js
     assert "Active sessions" in js
+
+
+def test_mini_app_has_backup_ui() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert '"/api/backup/export"' in js
+    assert '"/api/backup/import"' in js
+    assert "function backupResultHtml()" in js
+    assert "async function exportBackup()" in js
+    assert "async function doImportBackup(" in js
+    assert "function importBackup(" in js
+    assert 'id="backup-delivery"' in js
+    assert 'value="download"' in js
+    assert 'value="clipboard"' in js
+    assert 'value="screen"' in js
+    assert 'value="telegram"' in js
+    assert 'value="s3"' in js
+    assert "data-backup-export" in js
+    assert "data-backup-dry-run" in js
+    assert "data-backup-import" in js
+    assert "Бэкап и восстановление" in js
+    assert "Backup and restore" in js
 
 
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:

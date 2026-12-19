@@ -16,7 +16,7 @@
 системы, перезагрузка) выполняются только по кнопке с подтверждением и только
 администратором.
 
-Текущая версия: **1.15.0**. Проект публичный:
+Текущая версия: **1.16.0**. Проект публичный:
 [документация](docs/README.md), [политика безопасности](SECURITY.md).
 Проверку обновлений можно запустить кнопкой «Проверить обновления» в боте,
 в разделе «Помощь» Mini App или через `sudo stacksentry-menu update-check`;
@@ -680,6 +680,12 @@ sudo stacksentry-menu apt-logs 100
 | `WEBAPP_SECRET` | секрет подписи cookie Mini App (≥ 32 символов) |
 | `WEBAPP_SESSION_TTL` | срок жизни сессии Mini App, сек |
 | `WEBAPP_METRICS_TOKEN` | Bearer-токен для `/metrics` (пусто: без авторизации) |
+| `BACKUP_S3_ENDPOINT` | HTTPS-адрес S3-совместимого хранилища (или loopback HTTP) |
+| `BACKUP_S3_BUCKET` | bucket для зашифрованных бэкапов |
+| `BACKUP_S3_REGION` | регион для SigV4 (по умолчанию `us-east-1`) |
+| `BACKUP_S3_PREFIX` | префикс ключей (по умолчанию `stacksentry/`) |
+| `BACKUP_S3_ACCESS_KEY` | access key S3 |
+| `BACKUP_S3_SECRET_KEY` | secret key S3 (не попадает в логи и экспорт) |
 | `COMMAND_TIMEOUT` | таймаут разрешённых команд, сек |
 | `COMMAND_ALLOWLIST` | безопасные команды диагностики (алиасы, см. раздел выше) |
 | `STATE_PATH` | база SQLite |
