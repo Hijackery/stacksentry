@@ -24,8 +24,8 @@ jobs:
 
           A = "stacksentry/app.py"
           edit(A,
-              "        thread_id: int | None = None\n    ) -> bool:\n        chunks = _split(text, 3500)",
-              "        thread_id: int | None = None\n        force_new: bool = False,\n    ) -> bool:\n        chunks = _split(text, 3500)")
+              "        thread_id: int | None = None,\n    ) -> bool:\n        chunks = _split(text, 3500)",
+              "        thread_id: int | None = None,\n        force_new: bool = False,\n    ) -> bool:\n        chunks = _split(text, 3500)")
           edit(A,
               "            _, delivered = await self._render_screen(chat_id, text, markup=markup)\n            return delivered",
               "            _, delivered = await self._render_screen(\n                chat_id, text, markup=markup, force_new=force_new\n            )\n            return delivered")
