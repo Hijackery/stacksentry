@@ -320,7 +320,7 @@ async def test_bot_receives_web_update_request(
     )
     sent: list[tuple[int, str]] = []
 
-    async def fake_notify(chat_id: int, text: str, *ªkwargs: object) -> bool:
+    async def fake_notify(chat_id: int, text: str, **kwargs: object) -> bool:
         sent.append((chat_id, text))
         assert kwargs.get("force_new") is True
         return True
