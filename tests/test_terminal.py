@@ -437,6 +437,8 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert "KEY_SEQUENCES" in js
     assert '"\\u001b[A"' in js
     assert "function withMods(" in js
+    assert "const ctrl = keyMods.ctrl;" in js
+    assert "const alt = keyMods.alt;" in js
     assert "function sendTerminal(" in js
     assert ".keys {" in css
     assert ".key-mod.active" in css

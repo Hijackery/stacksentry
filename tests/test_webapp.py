@@ -1674,6 +1674,7 @@ def test_mini_app_has_backup_ui() -> None:
     assert "data-backup-dry-run" in js
     assert "data-backup-import" in js
     assert "backup-actions" in js
+    assert 'download: t("Файл скачан", "File downloaded")' in js
     assert "Бэкап и восстановление" in js
     assert "Backup and restore" in js
 

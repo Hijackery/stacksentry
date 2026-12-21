@@ -517,6 +517,24 @@ async def test_plain_command_message_is_deleted(bot_app: MonitorBot) -> None:
     assert "Выполнить команду" in telegram_bot.send_message.await_args.kwargs["text"]
 
 
+async def test_rejected_plain_command_message_is_deleted(bot_app: MonitorBot) -> None:
+    """Отказ по команде вне списка тоже не оставляет сообщение в чате."""
+    telegram_bot = AsyncMock()
+    update = _message_update(
+        telegram_bot, chat_type=ChatType.PRIVATE, user_id=ADMIN_ID, text="rm -rf /"
+    )
+    context = _Context()
+    context.user_data = {"awaiting_command": True}
+
+    await bot_app.on_text(update, context)  # type: ignore[arg-type]
+
+    deleted = telegram_bot.delete_message.await_args
+    assert deleted is not None
+    assert deleted.kwargs["message_id"] == 1
+    text = telegram_bot.send_message.await_args.kwargs["text"]
+    assert "не в белом списке" in text
+
+
 async def test_run_command_survives_delete_failure(bot_app: MonitorBot) -> None:
     """Если Telegram не дал удалить сообщение, подтверждение всё равно уходит."""
     from telegram.error import TelegramError
