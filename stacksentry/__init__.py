@@ -4,5 +4,5 @@ from __future__ import annotations
 
 __all__ = ["__version__"]
 
-# Синхронизируется с README, README.en и CHANGELOG.
+# Версия синхронизирована с README, README.en и CHANGELOG.
 __version__ = "1.20.0"
