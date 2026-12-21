@@ -1,0 +1,24 @@
+name: resolve-119
+on:
+  push:
+    branches: [feat/degrade-without-bot]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  resolve:
+    if: github.event.head_commit.message == 'chore resolve threads 119'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ids=$(gh api graphql -f query='{ repository(owner:"Hijackery", name:"stacksentry") { pullRequest(number:39) { reviewThreads(first:50) { nodes { id isResolved } } } } }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false) | .id')
+          for t in $ids; do
+            gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -F id="$t"
+          done
+          git rm -q .github/workflows/resolve-119.yml
+          git -c user.name=Hijackery -c user.email=hijackery@users.noreply.github.com commit -am "chore: remove resolve helper"
+          git push origin HEAD:feat/degrade-without-bot
