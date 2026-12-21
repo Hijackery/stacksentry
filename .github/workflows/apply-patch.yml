@@ -22,32 +22,27 @@ jobs:
               assert t.count(old) == 1, (path, t.count(old))
               p.write_text(t.replace(old, new, 1), encoding="utf-8")
 
-          S = "install.sh"
-          edit(S,
-              "TERMINAL_EXPLICIT=0\nTERMINAL_ALLOW_ROOT=0\nTERMINAL_ORIGIN=\"\"",
-              "TERMINAL_EXPLICIT=0\nTERMINAL_ALLOW_ROOT=1\nTERMINAL_ORIGIN=\"\"")
-          edit(S,
-              "  --terminal       поставить отдельный веб-терминал (TOTP, только localhost)\n  --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers\n  --no-root-terminal  выключить root-сессию, остальное сохранить",
-              "  --terminal       поставить отдельный веб-терминал (TOTP, root-сессия по умолчанию)\n  --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers\n  --no-root-terminal  выключить root-сессию, обычный shell без sudo")
-          edit(S,
-              '    if [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ]; then\n        _old_root="$(sed -n \'s/^TERMINAL_ALLOW_ROOT=//p\' "$TERM_ENV" 2>/dev/null | head -1)"\n        [ -n "$_old_root" ] && TERMINAL_ALLOW_ROOT="$_old_root"\n    fi',
-              '    # Root-сессия включена по умолчанию, в том числе при обновлении старой\n    # установки. Явный --no-root-terminal уже выставил 0 и ROOT_TERMINAL_EXPLICIT=1.\n    if [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ]; then\n        TERMINAL_ALLOW_ROOT=1\n    fi')
+          edit("tests/test_install_script.py",
+              '    assert "_old_root" in text\n    assert "TERMINAL_SHELL_USER" in text',
+              '    assert "_old_root" not in text\n    assert "TERMINAL_ALLOW_ROOT=1" in text\n    assert "TERMINAL_SHELL_USER" in text')
 
-          edit("stacksentry/__init__.py", '__version__ = "1.17.2"', '__version__ = "1.18.0"')
-
-          edit("stacksentry/terminal/static/index.html",
-              '        <input id="root" type="checkbox">\n        <span>Root-сессия <span class="danger">(sudo -i)</span></span>\n      </label>',
-              '        <input id="root" type="checkbox" checked>\n        <span>Root-сессия <span class="danger">(sudo -i)</span></span>\n      </label>\n      <p id="root-off" class="hint" hidden>\n        Обычный shell без root. Включить: <code>sudo bash install.sh --root-terminal</code>.\n      </p>')
-
-          J = "stacksentry/terminal/static/app.js"
-          edit(J,
-              '  const rootRow = $("root-row");\n',
-              '  const rootRow = $("root-row");\n  const rootOffEl = $("root-off");\n')
-          edit(J,
-              '      if (data.root) rootRow.hidden = false;\n',
-              '      if (data.root) rootRow.hidden = false;\n      else if (rootOffEl) rootOffEl.hidden = false;\n')
+          T = "tests/test_terminal.py"
+          needle = "def test_terminal_has_virtual_keyboard() -> None:"
+          new_test = (
+              "def test_terminal_root_session_enabled_by_default() -> None:\n"
+              "    \"\"\"Полный root-доступ в Mini App: галочка root отмечена заранее.\"\"\"\n"
+              "    static = (\n"
+              "        Path(__file__).resolve().parent.parent / \"stacksentry\" / \"terminal\" / \"static\"\n"
+              "    )\n"
+              "    html = (static / \"index.html\").read_text(encoding=\"utf-8\")\n"
+              "    js = (static / \"app.js\").read_text(encoding=\"utf-8\")\n"
+              "    assert 'id=\"root\" type=\"checkbox\" checked' in html\n"
+              "    assert 'id=\"root-off\"' in html\n"
+              "    assert \"rootOffEl\" in js\n\n\n"
+          )
+          edit(T, needle, new_test + needle)
           PY
           git config user.name StackSentry
           git config user.email bot@stacksentry.local
-          git commit -am "feat(terminal): enable root session by default"
+          git commit -am "test: cover default root terminal session"
           git push
