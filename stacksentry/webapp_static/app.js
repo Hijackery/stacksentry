@@ -1347,9 +1347,12 @@
     }
     if (result.error) return `<p class="hint">${esc(result.error)}</p>`;
     if (result.kind === "export") {
-      const label = result.delivery === "s3"
-        ? t("Загружено в S3", "Uploaded to S3")
-        : t("Отправлено в Telegram", "Sent to Telegram");
+      const labels = {
+        download: t("Файл скачан", "File downloaded"),
+        s3: t("Загружено в S3", "Uploaded to S3"),
+        telegram: t("Отправлено в Telegram", "Sent to Telegram"),
+      };
+      const label = labels[result.delivery] || "";
       return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
     }
     if (result.kind === "text") {

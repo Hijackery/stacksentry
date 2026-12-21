@@ -583,7 +583,9 @@ class JobsMixin(BotBase):
             target = str(payload.get("target_sha", ""))
             current = info.sha
             if state in {"running", "installing"}:
-                done = bool(target) and (
+                # Без известного commit нельзя считать обновление успешным:
+                # пустая строка — префикс любого target, и статус стал бы «done».
+                done = bool(target and current) and (
                     current.startswith(target) or target.startswith(current)
                 )
                 if done:

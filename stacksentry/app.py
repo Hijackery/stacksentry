@@ -76,6 +76,7 @@ from .app_utils import (
 )
 from .app_utils import (
     _chat_id,
+    _delete_user_message,
     _message_of,
     _safe_edit,
     _safe_endpoint,
@@ -1379,11 +1380,13 @@ class MonitorBot(CommandMixin, JobsMixin):
             await self._request_command(message, user.id, command)
         elif awaiting:
             listed = ", ".join(allowed) or "пусто"
-            await self._reply_screen(
-                message,
+            await _delete_user_message(message)
+            await self._show_screen(
+                message.chat_id,
                 "⛔ Команда не в белом списке.\n"
                 f"Разрешено: <code>{ui.esc(listed)}</code>",
                 markup=self._main_menu(True),
+                bot=message.get_bot(),
             )
 
     async def _prompt_log_search(self, callback: CallbackQuery, unit: str) -> None:

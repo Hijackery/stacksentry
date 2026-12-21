@@ -370,6 +370,39 @@ async def test_web_update_finishes_after_restart(
     assert status["progress"] == 100
 
 
+async def test_web_update_without_current_sha_is_not_done(
+    bot_app: MonitorBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Пустой commit установки нельзя считать совпавшим с целевым."""
+    request_id = "finishNONE123456"
+    spool = bot_app.settings.update_spool_dir
+    write_status(
+        spool,
+        request_id,
+        state="installing",
+        progress=80,
+        stage="Перезапускаю бота",
+        target_sha="b" * 40,
+        target_version="1.1.0",
+    )
+    monkeypatch.setattr(
+        "stacksentry.app_jobs.read_install_info",
+        lambda: InstallInfo(
+            version="1.1.0",
+            ref="main",
+            sha="",
+            installed_at="",
+            repo="Hijackery/stacksentry",
+        ),
+    )
+
+    await bot_app._finish_web_updates()
+
+    status = read_status(spool, request_id)
+    assert status is not None
+    assert status["state"] == "installing"
+
+
 async def test_web_update_cancel_is_recorded(bot_app: MonitorBot) -> None:
     request_id = "cancelABC12345678"
     spool = bot_app.settings.update_spool_dir
