@@ -21,7 +21,8 @@ jobs:
           git apply --whitespace=nowarn stacksentry-1.17.1-part1.patch
           git apply --whitespace=nowarn stacksentry-1.17.1-part2.patch
           git apply --whitespace=nowarn stacksentry-1.17.1-part3.patch
-          rm -f stacksentry-1.17.1-part1.patch stacksentry-1.17.1-part2.patch stacksentry-1.17.1-part3.patch stacksentry-1.17.1.patch .github/workflows/apply-patch.yml
+          git apply --whitespace=nowarn stacksentry-1.17.1-part4.patch
+          rm -f stacksentry-1.17.1-part1.patch stacksentry-1.17.1-part2.patch stacksentry-1.17.1-part3.patch stacksentry-1.17.1-part4.patch stacksentry-1.17.1.patch .github/workflows/apply-patch.yml
           git config user.name "Hijackery"
           git config user.email "141551763+Hijackery@users.noreply.github.com"
           git add -A
