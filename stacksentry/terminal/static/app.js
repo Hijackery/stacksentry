@@ -150,18 +150,21 @@
   }
 
   function withMods(input) {
+    const ctrl = keyMods.ctrl;
+    const alt = keyMods.alt;
+    if (!ctrl && !alt) return input;
+    // Модификатор «липкий» ровно на одно нажатие: иначе после Ctrl и стрелки
+    // он остаётся включённым, и следующие буквы превращаются в управляющие.
+    keyMods.ctrl = false;
+    keyMods.alt = false;
+    updateModButtons();
     let out = input;
-    if (keyMods.ctrl && out.length === 1) {
+    if (out.length !== 1) return out;
+    if (ctrl) {
       const code = out.toUpperCase().charCodeAt(0);
       if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
-      keyMods.ctrl = false;
-      updateModButtons();
     }
-    if (keyMods.alt && out.length === 1) {
-      out = "\u001b" + out;
-      keyMods.alt = false;
-      updateModButtons();
-    }
+    if (alt) out = "\u001b" + out;
     return out;
   }
 
