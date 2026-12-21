@@ -418,6 +418,18 @@ def test_setup_rejects_non_admin(tmp_path) -> None:  # type: ignore[no-untyped-d
     assert response.status_code == 403
 
 
+def test_terminal_root_session_enabled_by_default() -> None:
+    """Полный root-доступ в Mini App: галочка root отмечена заранее."""
+    static = (
+        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
+    )
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    assert 'id="root" type="checkbox" checked' in html
+    assert 'id="root-off"' in html
+    assert "rootOffEl" in js
+
+
 def test_terminal_has_virtual_keyboard() -> None:
     """На телефоне нужны экранные стрелки, модификаторы и спецсимволы."""
     static = (

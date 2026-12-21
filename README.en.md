@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.17.2**. The project is public:
+Current version: **1.18.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -782,8 +782,9 @@ the root session and the Mini App tab; a separate command is only needed for
 reconfiguration or automation:
 
 ```bash
-sudo bash install.sh --terminal              # terminal only, no root
-sudo bash install.sh --root-terminal         # + root session (sudo -i)
+sudo bash install.sh --terminal              # terminal + root session (sudo -i)
+sudo bash install.sh --no-root-terminal      # normal shell without root or sudo
+sudo bash install.sh --root-terminal         # explicitly enable the root session
 sudo bash install.sh --terminal-auto         # publish inside the Mini App
 sudo bash install.sh --terminal --terminal-origin https://term.example.com
 ```
@@ -805,8 +806,9 @@ What happens:
   systemd injects them, the service user never reads the file;
 - the normal shell runs as a separate `stacksentry-shell` user **without sudo**;
   a root session uses only the exact
-  `stacksentry-term ALL=(root) NOPASSWD: /bin/bash -l` rule. It is enabled in the
-  normal setup; disable it with `--no-root-terminal`;
+  `stacksentry-term ALL=(root) NOPASSWD: /bin/bash -l` rule. It is enabled by
+  default, including on updates; the root checkbox is pre-checked in the login
+  form. Disable it with `--no-root-terminal`;
 - terminal secrets (TOTP, tickets, access token, bot token) are **not passed**
   to the PTY: the shell gets only PATH/TERM/LANG/HOME/USER;
 - on a phone the web terminal has an on-screen keypad: the `⌨` button opens
@@ -893,9 +895,9 @@ The terminal uses a separate TOTP secret and asks for a code for every session.
 - Risky actions require confirmation; the token is bound to the requesting
   administrator, is single-use, and everything is written to `audit_log`.
 - The terminal requires TOTP for every session: `initData` alone is not enough
-  if the Telegram account is compromised. The root session is additionally
-  enabled only with `--root-terminal`; the terminal SSH key stays on the server
-  and is never exposed.
+  if the Telegram account is compromised. The root session is enabled by default
+  (disable it with `--no-root-terminal`); the terminal SSH key stays on the
+  server and is never exposed.
 - The panel client does not follow redirects, panel values are escaped, and the
   bot token never reaches the logs even at `DEBUG`.
 - Repeats are limited by `ACTION_COOLDOWN`; Telegram flood control is retried with

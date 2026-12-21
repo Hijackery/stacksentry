@@ -16,7 +16,7 @@
 системы, перезагрузка) выполняются только по кнопке с подтверждением и только
 администратором.
 
-Текущая версия: **1.17.2**. Проект публичный:
+Текущая версия: **1.18.0**. Проект публичный:
 [документация](docs/README.md), [политика безопасности](SECURITY.md).
 Проверку обновлений можно запустить кнопкой «Проверить обновления» в боте,
 в разделе «Помощь» Mini App или через `sudo stacksentry-menu update-check`;
@@ -837,8 +837,9 @@ Mini App; отдельная команда нужна только для по�
 автоматизации:
 
 ```bash
-sudo bash install.sh --terminal              # только терминал, без root
-sudo bash install.sh --root-terminal         # + root-сессия (sudo -i)
+sudo bash install.sh --terminal              # терминал + root-сессия (sudo -i)
+sudo bash install.sh --no-root-terminal      # обычный shell без root без sudo
+sudo bash install.sh --root-terminal         # явно включить root-сессию
 sudo bash install.sh --terminal-auto         # автоматически открыть в Mini App
 sudo bash install.sh --terminal --terminal-origin https://term.example.com
 ```
@@ -864,8 +865,9 @@ sudo bash install.sh --terminal --terminal-origin https://term.example.com
   `600 root`; systemd передаёт их процессу, сам пользователь файл не читает;
 - обычный shell работает под отдельным пользователем `stacksentry-shell` **без
   sudo**; root-сессия доступна только через точное правило
-  `stacksentry-term ALL=(root) NOPASSWD: /bin/bash -l`. В обычной установке она
-  включена; отключить: `--no-root-terminal`;
+  `stacksentry-term ALL=(root) NOPASSWD: /bin/bash -l`. Она включена по
+  умолчанию, в том числе на обновлении; в форме входа галочка root отмечена
+  заранее. Отключить: `--no-root-terminal`;
 - секреты терминала (TOTP, тикеты, access token, токен бота) **не передаются**
   в PTY: shell получает только PATH/TERM/LANG/HOME/USER;
 - на телефоне в веб-терминале есть экранная клавиатура: кнопка `⌨` открывает
@@ -960,9 +962,9 @@ TOTP-секрет и всегда спрашивает код на каждую 
 - Mini App требует TOTP при создании сессии: одного `initData` при компрометации
   Telegram-аккаунта недостаточно. Использованные TOTP/initData сохраняются в
   SQLite и не принимаются повторно после перезапуска. Терминал требует
-  отдельный TOTP на каждую сессию. Root-сессия дополнительно включается только
-  флагом `--root-terminal`; SSH-ключ терминала хранится на сервере и наружу не
-  выдаётся.
+  отдельный TOTP на каждую сессию. Root-сессия включена по умолчанию (можно
+  отключить флагом `--no-root-terminal`); SSH-ключ терминала хранится на сервере
+  и наружу не выдаётся.
 - Клиент панели не следует редиректам, значения из панели экранируются, токен
   бота не попадает в логи даже на `DEBUG`.
 - Повторы ограничены `ACTION_COOLDOWN`; flood control Telegram обрабатывается

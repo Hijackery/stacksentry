@@ -103,9 +103,12 @@
       </div>
 
       <label id="root-row" class="check" hidden>
-        <input id="root" type="checkbox">
+        <input id="root" type="checkbox" checked>
         <span>Root-сессия <span class="danger">(sudo -i)</span></span>
       </label>
+      <p id="root-off" class="hint" hidden>
+        Обычный shell без root. Включить: <code>sudo bash install.sh --root-terminal</code>.
+      </p>
 
       <button id="connect" class="primary" type="button">Подключиться</button>
       <p id="error" class="error" role="alert"></p>

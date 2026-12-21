@@ -10,6 +10,7 @@
   const tokenEl = $("token");
   const rootEl = $("root");
   const rootRow = $("root-row");
+  const rootOffEl = $("root-off");
   const tokenRow = $("token-row");
   const modeEl = $("mode");
   const connEl = $("conn");
@@ -124,6 +125,7 @@
         : [];
       while (pendingMessages.length) acceptMessage(pendingMessages.shift());
       if (data.root) rootRow.hidden = false;
+      else if (rootOffEl) rootOffEl.hidden = false;
       if (data.setup) await loadSetup();
     } catch (_) {
       /* health не критичен */
