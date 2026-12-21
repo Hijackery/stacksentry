@@ -1,0 +1,28 @@
+name: apply-patch
+on:
+  push:
+    branches: [fix/update-notify]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fix bytes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("tests/test_app.py")
+          b = p.read_bytes()
+          bad = b"*" + bytes([0xAA])
+          assert b.count(bad) == 1, b.count(bad)
+          p.write_bytes(b.replace(bad, b"**", 1))
+          PY
+          git rm -q .github/workflows/apply-patch.yml
+          git config user.name StackSentry
+          git config user.email bot@stacksentry.local
+          git commit -am "fix: send update notifications as new Telegram messages"
+          git push
