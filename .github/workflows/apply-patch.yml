@@ -14,24 +14,24 @@ jobs:
       - name: Apply patch
         run: |
           base64 -d > /tmp/p.patch <<'B64'
-          ZGlmZiAtLWdpdCBhL3Rlc3RzL3Rlc3RfYXBwLnB5IGIvdGVzdHMvdGVzdF9hcHAucHkKaW5kZXggYzcwM2FjMi4uNGU0ZmEzMiAx
-          MDA2NDQKLS0tIGEvdGVzdHMvdGVzdF9hcHAucHkKKysrIGIvdGVzdHMvdGVzdF9hcHAucHkKQEAgLTMyMCw4ICszMjAsOSBAQCBh
-          c3luYyBkZWYgdGVzdF9ib3RfcmVjZWl2ZXNfd2ViX3VwZGF0ZV9yZXF1ZXN0KAogICAgICkKICAgICBzZW50OiBsaXN0W3R1cGxl
-          W2ludCwgc3RyXV0gPSBbXQogCi0gICAgYXN5bmMgZGVmIGZha2Vfbm90aWZ5KGNoYXRfaWQ6IGludCwgdGV4dDogc3RyLCAqKl9r
-          d2FyZ3M6IG9iamVjdCkgLT4gYm9vbDoKKyAgICBhc3luYyBkZWYgZmFrZV9ub3RpZnkoY2hhdF9pZDogaW50LCB0ZXh0OiBzdHIs
-          ICqqa3dhcmdzOiBvYmplY3QpIC0+IGJvb2w6CiAgICAgICAgIHNlbnQuYXBwZW5kKChjaGF0X2lkLCB0ZXh0KSkKKyAgICAgICAg
-          YXNzZXJ0IGt3YXJncy5nZXQoImZvcmNlX25ldyIpIGlzIFRydWUKICAgICAgICAgcmV0dXJuIFRydWUKIAogICAgIG1vbmtleXBh
-          dGNoLnNldGF0dHIoYm90X2FwcCwgIl9ub3RpZnkiLCBmYWtlX25vdGlmeSkKQEAgLTQzNiw4ICs0MzcsOSBAQCBhc3luYyBkZWYg
-          dGVzdF91cGRhdGVfbm90aWZpY2F0aW9uX2lzX3NlbnRfb25jZV9wZXJfY29tbWl0KAogICAgICkKICAgICBub3RpZmllZDogbGlz
-          dFt0dXBsZVtpbnQsIHN0cl1dID0gW10KIAotICAgIGFzeW5jIGRlZiBmYWtlX25vdGlmeShjaGF0X2lkOiBpbnQsIHRleHQ6IHN0
-          ciwgKipfa3dhcmdzOiBvYmplY3QpIC0+IGJvb2w6CisgICAgYXN5bmMgZGVmIGZha2Vfbm90aWZ5KGNoYXRfaWQ6IGludCwgdGV4
-          dDogc3RyLCAqKmt3YXJnczogb2JqZWN0KSAtPiBib29sOgogICAgICAgICBub3RpZmllZC5hcHBlbmQoKGNoYXRfaWQsIHRleHQp
-          KQorICAgICAgICBhc3NlcnQga3dhcmdzLmdldCgiZm9yY2VfbmV3IikgaXMgVHJ1ZQogICAgICAgICByZXR1cm4gVHJ1ZQogCiAg
-          ICAgbW9ua2V5cGF0Y2guc2V0YXR0cigic3RhY2tzZW50cnkuYXBwX2pvYnMuY2hlY2tfZm9yX3VwZGF0ZSIsIGxhbWJkYTogaW5m
-          bykK
+          ZGlmZiAtLWdpdCBhL3Rlc3RzL3Rlc3RfdXgucHkgYi90ZXN0cy90ZXN0X3V4LnB5CmluZGV4IDVlMGM3M2QuLmJlOWM5YjMgMTAw
+          NjQ0Ci0tLSBhL3Rlc3RzL3Rlc3RfdXgucHkKKysrIGIvdGVzdHMvdGVzdF91eC5weQpAQCAtNzAyLDYgKzcwMiwyMSBAQCBhc3lu
+          YyBkZWYgdGVzdF9wcml2YXRlX25vdGlmeV9yZXBsYWNlc19zY3JlZW4oYm90X2FwcDogTW9uaXRvckJvdCkgLT4gTm9uZToKICAg
+          ICBhc3NlcnQgY2FsbHMgPT0gWyhBRE1JTl9JRCwgItCw0LvQtdGA0YIiKV0KIAogCithc3luYyBkZWYgdGVzdF9wcml2YXRlX25v
+          dGlmeV9mb3JjZV9uZXdfc2VuZHNfbWVzc2FnZShib3RfYXBwOiBNb25pdG9yQm90KSAtPiBOb25lOgorICAgICIiItCe0L/QvtCy
+          0LXRidC10L3QuNC1INC+0LEg0L7QsdC90L7QstC70LXQvdC40Lgg0L/RgNC40YXQvtC00LjRgiDQvdC+0LLRi9C8INGB0L7QvtCx
+          0YnQtdC90LjQtdC8LCDQsCDQvdC1INC/0YDQsNCy0LrQvtC5INC80LXQvdGOLiIiIgorICAgIGJvdCA9IEFzeW5jTW9jaygpCisg
+          ICAgIGJvdC5zZW5kX21lc3NhZ2UucmV0dXJuX3ZhbHVlID0gU2ltcGxlTmFtZXNwYWNlKG1lc3NhZ2VfaWQ9MTAxKQorICAgIGJv
+          dF9hcHAuYXBwLmJvdCA9IGJvdAorICAgIGJvdF9hcHAuX2xhc3Rfc2NyZWVuW0FETUlOX0lEXSA9IDUwCisKKyAgICBkZWxpdmVy
+          ZWQgPSBhd2FpdCBib3RfYXBwLl9ub3RpZnkoQURNSU5fSUQsICLQvtCx0L3QvtCy0LvQtdC90LjQtSIsIGZvcmNlX25ldz1UcnVl
+          KQorCisgICAgYXNzZXJ0IGRlbGl2ZXJlZCBpcyBUcnVlCisgICAgYXNzZXJ0IGJvdC5lZGl0X21lc3NhZ2VfdGV4dC5hd2FpdF9j
+          b3VudCA9PSAwCisgICAgYXNzZXJ0IGJvdC5zZW5kX21lc3NhZ2UuYXdhaXRfYXJncy5rd2FyZ3NbImNoYXRfaWQiXSA9PSBBRE1J
+          Tl9JRAorICAgIGFzc2VydCBib3RfYXBwLl9sYXN0X3NjcmVlbltBRE1JTl9JRF0gPT0gMTAxCisKKworCiBhc3luYyBkZWYgdGVz
+          dF9yZW5kZXJfc2NyZWVuX3JlcG9ydHNfZWRpdF9hc19kZWxpdmVyZWQoCiAgICAgYm90X2FwcDogTW9uaXRvckJvdCwKICkgLT4g
+          Tm9uZToK
           B64
           git apply --index /tmp/p.patch
           git config user.name StackSentry
           git config user.email bot@stacksentry.local
-          git commit -m "test: assert update notifications open a new message"
+          git commit -m "test: cover force_new Telegram notification"
           git push
