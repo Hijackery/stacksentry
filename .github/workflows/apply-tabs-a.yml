@@ -1,0 +1,46 @@
+name: apply-tabs-a
+on: push
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/tab-scroll
+      - name: Edit docs and version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def rep(path, old, new):
+              p = Path(path)
+              text = p.read_text(encoding="utf-8")
+              assert text.count(old) == 1, (path, text.count(old))
+              p.write_text(text.replace(old, new), encoding="utf-8")
+
+          rep("stacksentry/__init__.py", '__version__ = "1.18.0"', '__version__ = "1.18.1"')
+          rep("README.md", "Текущая версия: **1.18.0**.", "Текущая версия: **1.18.1**.")
+          rep("README.en.md", "Current version: **1.18.0**.", "Current version: **1.18.1**.")
+          rep(
+              "CHANGELOG.md",
+              "Пока нет изменений после 1.18.0.\n\n## [1.18.0] (2026-12-21)",
+              "Пока нет изменений после 1.18.1.\n\n"
+              "## [1.18.1] (2026-12-21)\n\n"
+              "### Fixed\n\n"
+              "- Mini App: панель вкладок теперь прокручивается на компьютере — колесом мыши\n"
+              "  (вертикальное колесо листает вкладки вбок), перетаскиванием мышью и через\n"
+              "  видимую тонкую полосу прокрутки. Раньше вкладки уходили за край окна и\n"
+              "  приходилось разворачивать окно Mini App.\n\n"
+              "## [1.18.0] (2026-12-21)",
+          )
+          PY
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/apply-tabs-a.yml
+          git add -A
+          git commit -m "chore: apply tabs scroll docs"
+          git push
