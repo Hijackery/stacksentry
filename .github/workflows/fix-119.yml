@@ -1,0 +1,32 @@
+name: fix-119
+on:
+  push:
+    branches: [feat/degrade-without-bot]
+permissions:
+  contents: write
+jobs:
+  fix:
+    if: github.event.head_commit.message == 'chore fix 119 codeql'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('stacksentry/webapp.py')
+          t = p.read_text(encoding='utf-8')
+          old = '            reason = scrub_text(str(exc))[:200] or "монитор не ответил"'
+          new = '            reason = "живой снимок недоступен: монитор не ответил"'
+          assert t.count(old) == 1
+          p.write_text(t.replace(old, new), encoding='utf-8')
+          p = pathlib.Path('tests/test_webapp.py')
+          t = p.read_text(encoding='utf-8')
+          old = '    assert any("panel down" in reason for reason in freshness["reasons"])'
+          new = '    assert any("монитор не ответил" in reason for reason in freshness["reasons"])'
+          assert t.count(old) == 1
+          p.write_text(t.replace(old, new), encoding='utf-8')
+          PY
+          git rm -q .github/workflows/fix-119.yml
+          git -c user.name=Hijackery -c user.email=hijackery@users.noreply.github.com commit -am "fix: do not expose monitor exception details in status freshness"
+          git push origin HEAD:feat/degrade-without-bot
