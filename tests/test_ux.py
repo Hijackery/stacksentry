@@ -702,6 +702,21 @@ async def test_private_notify_replaces_screen(bot_app: MonitorBot) -> None:
     assert calls == [(ADMIN_ID, "алерт")]
 
 
+async def test_private_notify_force_new_sends_message(bot_app: MonitorBot) -> None:
+    """Оповещение об обновлении приходит новым сообщением, а не правкой меню."""
+    bot = AsyncMock()
+    bot.send_message.return_value = SimpleNamespace(message_id=101)
+    bot_app.app.bot = bot
+    bot_app._last_screen[ADMIN_ID] = 50
+
+    delivered = await bot_app._notify(ADMIN_ID, "обновление", force_new=True)
+
+    assert delivered is True
+    assert bot.edit_message_text.await_count == 0
+    assert bot.send_message.await_args.kwargs["chat_id"] == ADMIN_ID
+    assert bot_app._last_screen[ADMIN_ID] == 101
+
+
 async def test_render_screen_reports_edit_as_delivered(
     bot_app: MonitorBot,
 ) -> None:

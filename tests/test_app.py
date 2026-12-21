@@ -320,8 +320,9 @@ async def test_bot_receives_web_update_request(
     )
     sent: list[tuple[int, str]] = []
 
-    async def fake_notify(chat_id: int, text: str, **_kwargs: object) -> bool:
+    async def fake_notify(chat_id: int, text: str, **kwargs: object) -> bool:
         sent.append((chat_id, text))
+        assert kwargs.get("force_new") is True
         return True
 
     monkeypatch.setattr(bot_app, "_notify", fake_notify)
@@ -436,8 +437,9 @@ async def test_update_notification_is_sent_once_per_commit(
     )
     notified: list[tuple[int, str]] = []
 
-    async def fake_notify(chat_id: int, text: str, **_kwargs: object) -> bool:
+    async def fake_notify(chat_id: int, text: str, **kwargs: object) -> bool:
         notified.append((chat_id, text))
+        assert kwargs.get("force_new") is True
         return True
 
     monkeypatch.setattr("stacksentry.app_jobs.check_for_update", lambda: info)
