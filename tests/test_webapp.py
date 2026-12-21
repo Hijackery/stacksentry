@@ -493,11 +493,11 @@ def test_traffic_api_reports_deltas_growth_and_forecast(
 
 
 def test_tabs_scroll_on_desktop() -> None:
-    static = Path(__file__).resolve().parents[1] / 'stacksentry' / 'webapp_static'
-    css = (static / 'style.css').read_text(encoding='utf-8')
-    script = (static / 'app.js').read_text(encoding='utf-8')
-    assert '.tabs.is-dragging' in css
-    assert 'scrollbar-width: thin' in css
+    static = Path(__file__).resolve().parents[1] / "stacksentry" / "webapp_static"
+    css = (static / "style.css").read_text(encoding="utf-8")
+    script = (static / "app.js").read_text(encoding="utf-8")
+    assert ".tabs.is-dragging" in css
+    assert "scrollbar-width: thin" in css
     assert 'tabsBar.addEventListener("wheel"' in script
     assert 'tabsBar.addEventListener("pointerdown"' in script
 
