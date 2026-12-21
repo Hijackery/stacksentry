@@ -39,7 +39,9 @@ async def test_morning_digest_only_once_after_quiet(bot_app: MonitorBot) -> None
     def fake_quiet() -> bool:
         return False
 
-    async def fake_targets(_severity: str = "") -> list[tuple[int, int | None]]:
+    async def fake_targets(
+        _severity: str = "", **_kwargs: object
+    ) -> list[tuple[int, int | None]]:
         return [(ADMIN_ID, None)]
 
     async def fake_notify(chat_id: int, text: str, **_kwargs: object) -> bool:
@@ -279,6 +281,46 @@ async def test_alert_routes_by_severity_and_topic(bot_app: MonitorBot) -> None:
     assert await bot_app._alert_targets("critical") == [(-1001, 7)]
     assert await bot_app._alert_targets("warning") == [(-1002, 8)]
     assert await bot_app._alert_targets("ok") == [(-1002, 8)]
+
+
+async def test_alert_routes_for_incidents_and_digests(bot_app: MonitorBot) -> None:
+    bot_app.settings = replace(
+        bot_app.settings,
+        alert_critical_chat_id=-1001,
+        alert_incident_chat_id=-1003,
+        alert_incident_topic_id=9,
+        alert_digest_chat_id=-1004,
+        alert_digest_topic_id=10,
+    )
+
+    assert await bot_app._alert_targets("critical", kind="incident") == [(-1003, 9)]
+    assert await bot_app._alert_targets("warning", kind="digest") == [(-1004, 10)]
+    assert await bot_app._alert_targets("critical") == [(-1001, None)]
+
+
+async def test_alert_outbox_dedupes_identical_findings(
+    bot_app: MonitorBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[str] = []
+
+    async def fake_notify(_chat_id: int, text: str, **_kwargs: object) -> bool:
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(bot_app, "_notify", fake_notify)
+    for key in ("first:key", "second:key"):
+        bot_app.storage.enqueue_alert(
+            state_key=key,
+            rule="cpu",
+            severity="critical",
+            title="Уникальный заголовок",
+            detail="CPU 99%",
+        )
+
+    await bot_app._flush_alert_outbox()
+
+    assert len(sent) == 1
+    assert sent[0].count("Уникальный заголовок") == 1
 
 
 def test_quiet_hours_wrap_midnight(

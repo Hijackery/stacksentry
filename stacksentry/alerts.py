@@ -445,8 +445,20 @@ class AlertEngine:
                 if new_state is Severity.ok or finding is None:
                     continue
                 last = _as_float(previous["notified_at"] if previous else None)
-                if last and now - last < self.settings.alert_cooldown:
-                    continue
+                if last:
+                    repeat_after = self.settings.alert_repeat_minutes * 60
+                    if repeat_after > 0 and now - last >= repeat_after:
+                        minutes = int((now - last) // 60)
+                        outbox.append(
+                            replace(
+                                finding,
+                                title=f"🔁 {finding.title}",
+                                detail=f"Без изменений {minutes} мин. {finding.detail}",
+                            )
+                        )
+                        continue
+                    if now - last < self.settings.alert_cooldown:
+                        continue
                 outbox.append(finding)
                 continue
 

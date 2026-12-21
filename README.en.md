@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.19.0**. The project is public:
+Current version: **1.20.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -635,6 +635,11 @@ over the file.
 | `ALERT_CRITICAL_TOPIC_ID` | topic in the critical chat |
 | `ALERT_WARNING_CHAT_ID` | separate chat for warning |
 | `ALERT_WARNING_TOPIC_ID` | topic in the warning chat |
+| `ALERT_INCIDENT_CHAT_ID` | separate chat for incidents (alerts) |
+| `ALERT_INCIDENT_TOPIC_ID` | topic in the incident chat |
+| `ALERT_DIGEST_CHAT_ID` | separate chat for digests and summaries |
+| `ALERT_DIGEST_TOPIC_ID` | topic in the digest chat |
+| `ALERT_REPEAT_MINUTES` | repeat an unresolved alert reminder after N minutes (`0` = off) |
 | `ALERT_QUIET_START` | quiet hours start, `HH:MM` |
 | `ALERT_QUIET_END` | quiet hours end, `HH:MM` |
 | `ALERT_NOTIFY_RECOVERY` | `1`: send a “recovered” message when back to normal |
