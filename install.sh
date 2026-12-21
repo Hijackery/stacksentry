@@ -377,7 +377,7 @@ SUDOERS_PATH="/etc/sudoers.d/${SERVICE_NAME}"
 START_SERVICE=1
 TERMINAL=0
 TERMINAL_EXPLICIT=0
-TERMINAL_ALLOW_ROOT=0
+TERMINAL_ALLOW_ROOT=1
 TERMINAL_ORIGIN=""
 TERMINAL_ORIGIN_EXPLICIT=0
 TERMINAL_PUBLIC=0
@@ -436,9 +436,9 @@ ${BOLD}Установка StackSentry${RESET}
   --force-config   перезаписать существующий .env значениями по умолчанию
   --no-start       установить, но не запускать сервис
   --init TYPE      менеджер служб: systemd, openrc или sysv (по умолчанию — авто)
-  --terminal       поставить отдельный веб-терминал (TOTP, только localhost)
+  --terminal       поставить отдельный веб-терминал (TOTP, root-сессия по умолчанию)
   --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers
-  --no-root-terminal  выключить root-сессию, остальное сохранить
+  --no-root-terminal  выключить root-сессию, обычный shell без sudo
   --no-terminal    не ставить терминал (на обновлении оставить как есть)
   --terminal-origin URL  публичный HTTPS-адрес терминала (иначе SSH-туннель)
   --terminal-auto  открыть терминал внутри Mini App автоматически
@@ -2240,9 +2240,10 @@ install_terminal() {
                 ;;
         esac
     fi
+    # Root-сессия включена по умолчанию, в том числе при обновлении старой
+    # установки. Явный --no-root-terminal уже выставил 0 и ROOT_TERMINAL_EXPLICIT=1.
     if [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ]; then
-        _old_root="$(sed -n 's/^TERMINAL_ALLOW_ROOT=//p' "$TERM_ENV" 2>/dev/null | head -1)"
-        [ -n "$_old_root" ] && TERMINAL_ALLOW_ROOT="$_old_root"
+        TERMINAL_ALLOW_ROOT=1
     fi
 
     if [ -z "$TERMINAL_ORIGIN" ] && [ "$TERMINAL_ORIGIN_EXPLICIT" -eq 0 ] \
