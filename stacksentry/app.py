@@ -390,6 +390,7 @@ class MonitorBot(CommandMixin, JobsMixin):
         *,
         markup: InlineKeyboardMarkup | None = None,
         thread_id: int | None = None,
+        force_new: bool = False,
     ) -> bool:
         chunks = _split(text, 3500)
         # В личном чате администратора весь вывод живёт в одном сообщении:
@@ -402,7 +403,9 @@ class MonitorBot(CommandMixin, JobsMixin):
             # Экран может обновиться на месте — тогда _show_screen вернёт None,
             # хотя сообщение доставлено. Берём из _render_screen флаг доставки,
             # иначе outbox считает алерт недоставленным и повторяет его вечно.
-            _, delivered = await self._render_screen(chat_id, text, markup=markup)
+            _, delivered = await self._render_screen(
+                chat_id, text, markup=markup, force_new=force_new
+            )
             return delivered
         delivered = True
         for chunk in chunks:

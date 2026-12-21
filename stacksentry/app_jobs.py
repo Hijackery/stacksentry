@@ -546,6 +546,7 @@ class JobsMixin(BotBase):
                 f"Доступна: <code>{ui.esc(target_version)}</code>\n\n"
                 "Подтвердите обновление кнопкой ниже. Бот перезапустится.",
                 markup=ui.web_update_menu(request_id),
+                force_new=True,
             )
             if not delivered:
                 logger.warning("Не удалось отправить запрос обновления %s", request_id)
@@ -644,7 +645,10 @@ class JobsMixin(BotBase):
         for chat_id in self.settings.admin_ids:
             delivered = (
                 await self._notify(
-                    chat_id, ui.render_update(info), markup=ui.update_menu(info)
+                    chat_id,
+                    ui.render_update(info),
+                    markup=ui.update_menu(info),
+                    force_new=True,
                 )
                 and delivered
             )
