@@ -149,8 +149,21 @@ a { color: var(--link); }
 .tabs {
   display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
   padding: 8px 0 9px; scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
 }
 .tabs::-webkit-scrollbar { display: none; }
+.tabs.is-dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+@media (hover: hover) and (pointer: fine) {
+  .tabs {
+    cursor: grab; scroll-snap-type: none; scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .tabs::-webkit-scrollbar { display: block; height: 6px; }
+  .tabs::-webkit-scrollbar-thumb {
+    background: var(--border-strong); border-radius: 999px;
+  }
+  .tabs::-webkit-scrollbar-track { background: transparent; }
+}
 .tab {
   flex: 0 0 auto; min-height: 40px; padding: 0 12px;
   border: 0; border-radius: 10px; background: transparent;
