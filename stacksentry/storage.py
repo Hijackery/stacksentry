@@ -687,6 +687,71 @@ class Storage:
         with self._lock:
             self.conn.execute("DELETE FROM bot_meta WHERE key = ?", (key,))
 
+    def set_job_status(
+        self,
+        name: str,
+        *,
+        ok: bool,
+        error: str = "",
+        duration_ms: int = 0,
+    ) -> None:
+        """Запоминает последний запуск фоновой задачи для Mini App."""
+        now = time.time()
+        previous = self.get_job_status(name) or {}
+        payload = {
+            "name": name,
+            "last_run": now,
+            "last_ok": now if ok else float(previous.get("last_ok") or 0.0),
+            "last_error": "" if ok else error[:300],
+            "duration_ms": max(0, int(duration_ms)),
+        }
+        self.set_meta(f"job:{name}", json.dumps(payload, ensure_ascii=False))
+
+    def get_job_status(self, name: str) -> dict[str, Any] | None:
+        raw = self.get_meta(f"job:{name}")
+        if not raw:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def job_statuses(self) -> list[dict[str, Any]]:
+        """Статусы всех фоновых задач, отсортированные по имени."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT key, value FROM bot_meta WHERE key LIKE 'job:%'"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                value = json.loads(str(row["value"]))
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                value.setdefault("name", str(row["key"])[4:])
+                result.append(value)
+        result.sort(key=lambda item: str(item.get("name", "")))
+        return result
+
+    def set_snapshot_checkpoint(self, payload: dict[str, Any]) -> None:
+        """Сохраняет последний снимок монитора для работы Mini App без бота."""
+        self.set_meta(
+            "snapshot:last",
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        )
+
+    def load_snapshot_checkpoint(self) -> dict[str, Any] | None:
+        raw = self.get_meta("snapshot:last")
+        if not raw:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
     # ---------------------------------------------------------- user language
 
     def get_user_language(self, user_id: int, default: str = "ru") -> str:

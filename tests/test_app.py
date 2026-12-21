@@ -19,6 +19,7 @@ from telegram import CallbackQuery, Update, User
 from telegram.ext import CommandHandler
 
 from stacksentry.app import MonitorBot
+from stacksentry.models import MonitorSnapshot, PanelHealth
 from stacksentry.settings import Settings
 from stacksentry.update_spool import (
     read_status,
@@ -419,6 +420,57 @@ async def test_web_update_cancel_is_recorded(bot_app: MonitorBot) -> None:
     status = read_status(spool, request_id)
     assert status is not None
     assert status["state"] == "cancelled"
+
+
+async def test_job_check_saves_snapshot_checkpoint(
+    bot_app: MonitorBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Фоновый сбор сохраняет снимок и статус задачи для Mini App."""
+    snapshot = MonitorSnapshot(
+        system=None,
+        services=[],
+        panel=PanelHealth(
+            reachable=False,
+            status_code=None,
+            latency_ms=None,
+            error=None,
+            disabled=True,
+        ),
+        inbounds=[],
+        subscriptions=[],
+        warnings=["проверка"],
+    )
+
+    async def fake_snapshot() -> MonitorSnapshot:
+        return snapshot
+
+    monkeypatch.setattr(bot_app.monitor, "snapshot", fake_snapshot)
+
+    await bot_app.job_check(None)  # type: ignore[arg-type]
+
+    checkpoint = bot_app.storage.load_snapshot_checkpoint()
+    assert checkpoint is not None
+    assert checkpoint["warnings"] == ["проверка"]
+    assert checkpoint["recorded_at"] > 0
+    status = bot_app.storage.get_job_status("periodic-check")
+    assert status is not None
+    assert status["last_error"] == ""
+    assert status["last_run"] > 0
+
+
+async def test_job_check_records_error_when_monitor_fails(
+    bot_app: MonitorBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken() -> MonitorSnapshot:
+        raise RuntimeError("монитор недоступен")
+
+    monkeypatch.setattr(bot_app.monitor, "snapshot", broken)
+
+    await bot_app.job_check(None)  # type: ignore[arg-type]
+
+    status = bot_app.storage.get_job_status("periodic-check")
+    assert status is not None
+    assert "монитор недоступен" in status["last_error"]
 
 
 async def test_update_notification_is_sent_once_per_commit(
