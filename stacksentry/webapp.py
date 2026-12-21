@@ -703,6 +703,65 @@ def _snapshot_json(snapshot: Any, age: float) -> dict[str, Any]:
     }
 
 
+FRESHNESS_KEYS = (
+    "system",
+    "services",
+    "panel",
+    "inbounds",
+    "subscriptions",
+    "checks",
+    "warnings",
+    "unavailable",
+    "total_used_bytes",
+    "active_clients",
+)
+
+
+def _freshness_payload(
+    source: str,
+    recorded_at: float | None,
+    jobs: list[dict[str, Any]],
+    check_interval: int,
+    error: str = "",
+) -> dict[str, Any]:
+    """Свежесть данных, статус фоновых задач и причина устаревания."""
+    now = time.time()
+    age = round(max(0.0, now - recorded_at), 1) if recorded_at else None
+    periodic = next(
+        (job for job in jobs if str(job.get("name")) == "periodic-check"), None
+    )
+    bot_last = float(periodic.get("last_run") or 0.0) if periodic else 0.0
+    stale_after = max(60.0, float(check_interval) * 2)
+    bot_online = bool(bot_last) and now - bot_last <= stale_after
+    reasons: list[str] = []
+    if source != "live":
+        reasons.append(error or "живой снимок недоступен")
+    if age is not None and age > stale_after:
+        reasons.append(f"снимку {int(age)} с, порог {int(stale_after)} с")
+    safe_jobs: list[dict[str, Any]] = []
+    for job in jobs:
+        safe_jobs.append(
+            {
+                "name": scrub_text(str(job.get("name") or ""))[:64],
+                "last_run": float(job.get("last_run") or 0.0) or None,
+                "last_ok": float(job.get("last_ok") or 0.0) or None,
+                "last_error": scrub_text(str(job.get("last_error") or ""))[:200],
+                "duration_ms": max(0, int(job.get("duration_ms") or 0)),
+            }
+        )
+    return {
+        "source": source,
+        "recorded_at": recorded_at,
+        "age": age,
+        "stale": bool(reasons),
+        "reasons": reasons,
+        "stale_after": stale_after,
+        "bot_online": bot_online,
+        "bot_last_run": bot_last or None,
+        "jobs": safe_jobs,
+    }
+
+
 MAX_AUTH_BODY = 64 * 1024
 
 
@@ -1666,10 +1725,47 @@ def create_app(
                 snapshot_cache["at"] = time.monotonic()
         return snapshot_cache["value"], snapshot_cache["at"]
 
+    def read_bot_state() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        try:
+            jobs = analytics.job_statuses()
+            checkpoint = analytics.load_snapshot_checkpoint()
+        except (sqlite3.Error, OSError, TypeError, ValueError):
+            return [], None
+        return jobs, checkpoint
+
     @app.get("/api/status")
     async def status(user_id: int = Depends(current_user)) -> dict[str, Any]:
-        snapshot, at = await get_snapshot()
-        return _snapshot_json(snapshot, at)
+        jobs, checkpoint = await asyncio.to_thread(read_bot_state)
+        try:
+            snapshot, at = await get_snapshot()
+        except Exception as exc:  # noqa: BLE001 — переходим на снимок бота
+            if checkpoint is None:
+                raise HTTPException(
+                    status_code=503, detail="снимок недоступен"
+                ) from exc
+            payload: dict[str, Any] = {
+                key: checkpoint.get(key) for key in FRESHNESS_KEYS
+            }
+            raw_time = float(checkpoint.get("recorded_at") or 0.0)
+            recorded = raw_time or None
+            payload["age"] = (
+                round(max(0.0, time.time() - recorded), 1) if recorded else None
+            )
+            reason = scrub_text(str(exc))[:200] or "монитор не ответил"
+            payload["freshness"] = _freshness_payload(
+                "bot_snapshot",
+                recorded,
+                jobs,
+                config.settings.check_interval,
+                error=reason,
+            )
+            return payload
+        payload = _snapshot_json(snapshot, at)
+        recorded = time.time() - (time.monotonic() - at)
+        payload["freshness"] = _freshness_payload(
+            "live", recorded, jobs, config.settings.check_interval
+        )
+        return payload
 
     @app.get("/api/search")
     async def search(

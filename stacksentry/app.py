@@ -173,6 +173,31 @@ class MonitorBot(CommandMixin, JobsMixin):
             "Все действия требуют подтверждения и пишутся в журнал."
         )
 
+    def _tracked_job(self, name: str, callback: Any) -> Any:
+        """Оборачивает фоновую задачу: пишет статус для Mini App."""
+
+        async def runner(context: ContextTypes.DEFAULT_TYPE) -> None:
+            started = time.monotonic()
+            ok = True
+            error = ""
+            try:
+                await callback(context)
+            except Exception as exc:
+                ok = False
+                error = str(exc)
+                logger.exception("Фоновая задача %s упала", name)
+            finally:
+                with suppress(Exception):
+                    await asyncio.to_thread(
+                        self.storage.set_job_status,
+                        name,
+                        ok=ok,
+                        error=error,
+                        duration_ms=int((time.monotonic() - started) * 1000),
+                    )
+
+        return runner
+
     def _build(self) -> BotApplication:
         app = (
             ApplicationBuilder()
@@ -226,32 +251,32 @@ class MonitorBot(CommandMixin, JobsMixin):
         )
         if self.settings.update_notify:
             job_queue.run_repeating(
-                self.job_update_check,
+                self._tracked_job("update-notify", self.job_update_check),
                 interval=timedelta(seconds=self.settings.update_check_interval),
                 first=timedelta(minutes=2),
                 name="update-notify",
             )
         if self.settings.webapp_enabled:
             job_queue.run_repeating(
-                self.job_update_requests,
+                self._tracked_job("web-update-requests", self.job_update_requests),
                 interval=timedelta(seconds=5),
                 first=timedelta(seconds=15),
                 name="web-update-requests",
             )
             job_queue.run_repeating(
-                self.job_finish_web_updates,
+                self._tracked_job("web-update-status", self.job_finish_web_updates),
                 interval=timedelta(minutes=1),
                 first=timedelta(seconds=45),
                 name="web-update-status",
             )
         job_queue.run_repeating(
-            self.job_prune,
+            self._tracked_job("prune", self.job_prune),
             interval=timedelta(hours=6),
             first=timedelta(minutes=10),
             name="prune",
         )
         job_queue.run_repeating(
-            self.job_watch_updater,
+            self._tracked_job("updater-watch", self.job_watch_updater),
             interval=timedelta(seconds=30),
             first=timedelta(seconds=30),
             name="updater-watch",

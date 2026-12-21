@@ -502,6 +502,115 @@ def test_tabs_scroll_on_desktop() -> None:
     assert 'tabsBar.addEventListener("pointerdown"' in script
 
 
+class FailingMonitor:
+    async def snapshot(self) -> MonitorSnapshot:
+        raise RuntimeError("panel down token=supersecret")
+
+
+def test_status_falls_back_to_bot_snapshot_with_freshness(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=""
+    )
+    storage.set_job_status("periodic-check", ok=True, duration_ms=12)
+    storage.set_job_status("prune", ok=False, error="disk token=supersecret")
+    storage.set_snapshot_checkpoint(
+        {
+            "recorded_at": time.time() - 600,
+            "system": None,
+            "services": [],
+            "panel": {
+                "reachable": False,
+                "status_code": None,
+                "latency_ms": None,
+                "error": None,
+                "disabled": True,
+            },
+            "inbounds": [],
+            "subscriptions": [],
+            "checks": [],
+            "warnings": ["бот не отвечает"],
+            "unavailable": [],
+            "total_used_bytes": 0,
+            "active_clients": 0,
+        }
+    )
+    app = create_app(
+        _config(settings),
+        monitor=FailingMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session", json={"initData": _init_data(settings.telegram_token)}
+        ).status_code
+        == 200
+    )
+
+    response = client.get("/api/status")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    freshness = body["freshness"]
+    assert freshness["source"] == "bot_snapshot"
+    assert freshness["stale"] is True
+    assert freshness["age"] >= 600
+    assert any("panel down" in reason for reason in freshness["reasons"])
+    assert any("снимку" in reason for reason in freshness["reasons"])
+    assert body["warnings"] == ["бот не отвечает"]
+    jobs = {job["name"]: job for job in freshness["jobs"]}
+    assert jobs["periodic-check"]["last_error"] == ""
+    assert jobs["periodic-check"]["duration_ms"] == 12
+    assert jobs["prune"]["last_error"] == "disk token=***"
+    assert "supersecret" not in response.text
+
+
+def test_status_includes_live_freshness_and_job_status(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client, _ = _mini_app(make_settings, storage)
+    storage.set_job_status("periodic-check", ok=True)
+
+    body = client.get("/api/status").json()
+
+    freshness = body["freshness"]
+    assert freshness["source"] == "live"
+    assert freshness["stale"] is False
+    assert freshness["bot_online"] is True
+    assert freshness["jobs"][0]["name"] == "periodic-check"
+    script = (
+        Path(__file__).resolve().parents[1] / "stacksentry" / "webapp_static" / "app.js"
+    ).read_text(encoding="utf-8")
+    assert "function renderFreshness" in script
+
+
+def test_status_without_snapshot_or_checkpoint_is_503(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(
+        webapp_enabled=True, webapp_secret=SECRET, webapp_public_origin=""
+    )
+    app = create_app(
+        _config(settings),
+        monitor=FailingMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert (
+        client.post(
+            "/api/session", json={"initData": _init_data(settings.telegram_token)}
+        ).status_code
+        == 200
+    )
+
+    response = client.get("/api/status")
+
+    assert response.status_code == 503
+    assert "supersecret" not in response.text
+
+
 def test_cookie_roundtrip_and_tamper() -> None:
     cookie = issue_cookie(SECRET, ADMIN_ID, 3600)
     assert verify_cookie(SECRET, cookie) == ADMIN_ID

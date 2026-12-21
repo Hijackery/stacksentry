@@ -6,8 +6,10 @@ import asyncio
 import logging
 import sqlite3
 import time
-from dataclasses import replace
+from contextlib import suppress
+from dataclasses import asdict, replace
 from datetime import timedelta
+from typing import Any
 
 from telegram import Message
 from telegram.ext import ContextTypes
@@ -810,11 +812,36 @@ class JobsMixin(BotBase):
         except Exception as exc:  # noqa: BLE001 — пинг не должен ронять проверку
             logger.warning("Heartbeat не отправлен: %s", exc)
 
+    def _snapshot_checkpoint(self, snapshot: MonitorSnapshot) -> dict[str, Any]:
+        """Сериализует снимок для деградации Mini App без бота."""
+        return {
+            "recorded_at": time.time(),
+            "system": asdict(snapshot.system) if snapshot.system else None,
+            "services": [asdict(item) for item in snapshot.services],
+            "panel": asdict(snapshot.panel),
+            "inbounds": [asdict(item) for item in snapshot.inbounds],
+            "subscriptions": [asdict(item) for item in snapshot.subscriptions],
+            "checks": [asdict(item) for item in snapshot.checks],
+            "warnings": list(snapshot.warnings),
+            "unavailable": sorted(snapshot.unavailable),
+            "total_used_bytes": snapshot.total_used_bytes,
+            "active_clients": snapshot.active_clients,
+        }
+
     async def job_check(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
+        started = time.monotonic()
         try:
             snapshot = await self.monitor.snapshot()
-        except Exception:  # фоновая задача не должна падать
+        except Exception as exc:  # фоновая задача не должна падать
             logger.exception("Плановый сбор не удался")
+            with suppress(sqlite3.Error):
+                await asyncio.to_thread(
+                    self.storage.set_job_status,
+                    "periodic-check",
+                    ok=False,
+                    error=str(exc),
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                )
             return
 
         forecast = await asyncio.to_thread(self.storage.disk_forecast_days)
@@ -850,6 +877,18 @@ class JobsMixin(BotBase):
                 )
             except sqlite3.Error as exc:
                 logger.warning("Не удалось записать трафик в базу: %s", exc)
+
+        try:
+            checkpoint = self._snapshot_checkpoint(snapshot)
+            await asyncio.to_thread(self.storage.set_snapshot_checkpoint, checkpoint)
+            await asyncio.to_thread(
+                self.storage.set_job_status,
+                "periodic-check",
+                ok=True,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            logger.warning("Не удалось сохранить снимок для Mini App: %s", exc)
 
         findings = self.engine.evaluate(snapshot)
         await self._maybe_morning_digest(snapshot)

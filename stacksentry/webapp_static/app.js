@@ -460,7 +460,9 @@
   function updateHeader() {
     const verdict = health();
     const snapshot = state.snapshot;
-    setStatus(verdict.tone, verdict.verdict, snapshot ? ago(snapshot.age) : "");
+    const stale = snapshot && snapshot.freshness && snapshot.freshness.stale;
+    const extra = snapshot ? `${ago(snapshot.age)}${stale ? ` · ${t("устарело", "stale")}` : ""}` : "";
+    setStatus(verdict.tone, verdict.verdict, extra);
   }
 
   function renderHero(toneName, title, text, compact = false) {
@@ -674,6 +676,62 @@
     return `${minutes} мин`;
   }
 
+  const JOB_LABELS = {
+    "periodic-check": ["Сбор мониторинга", "Monitoring check"],
+    "update-notify": ["Проверка обновлений", "Update check"],
+    "web-update-requests": ["Запросы обновлений", "Update requests"],
+    "web-update-status": ["Статус обновлений", "Update status"],
+    "prune": ["Очистка базы", "Database cleanup"],
+    "updater-watch": ["Сторож polling", "Polling watchdog"],
+  };
+
+  function freshnessAge(ts) {
+    if (!ts) return "—";
+    const seconds = Math.max(0, Math.round(Date.now() / 1000 - ts));
+    return ago(seconds);
+  }
+
+  function renderFreshness(s) {
+    const f = s && s.freshness;
+    if (!f) return "";
+    const stale = Boolean(f.stale);
+    const source = f.source === "bot_snapshot"
+      ? t("последний снимок бота", "last bot snapshot")
+      : t("живой снимок", "live snapshot");
+    const jobs = f.jobs || [];
+    const rows = jobs.map((job) => {
+      const pair = JOB_LABELS[job.name] || [job.name, job.name];
+      const failed = Boolean(job.last_error);
+      const chip = failed
+        ? `<span class="chip bad">${t("ошибка", "error")}</span>`
+        : `<span class="chip ok">${t("ок", "ok")}</span>`;
+      const duration = job.duration_ms ? ` · ${Math.round(job.duration_ms)} ${t("мс", "ms")}` : "";
+      const errorText = job.last_error ? ` · ${esc(job.last_error)}` : "";
+      return `<div class="list-row">
+        <span class="dot ${failed ? "bad" : "ok"}"></span>
+        <div class="row-main">
+          <span class="row-title">${esc(t(pair[0], pair[1]))}</span>
+          <span class="row-sub">${t("запуск", "run")}: ${esc(freshnessAge(job.last_run))}${duration}${errorText}</span>
+        </div>
+        ${chip}
+      </div>`;
+    }).join("");
+    const botChip = f.bot_online
+      ? `<span class="chip ok">${t("бот онлайн", "bot online")}</span>`
+      : `<span class="chip bad">${t("бот не отвечает", "bot offline")}</span>`;
+    const reasons = (f.reasons || []).map((reason) => `<li>${esc(reason)}</li>`).join("");
+    return `<section class="card" id="freshness-card">
+      <div class="card-head"><h2>${t("Свежесть данных", "Data freshness")}</h2><span class="chip ${stale ? "warn" : "ok"}">${stale ? t("устарело", "stale") : t("актуально", "fresh")}</span></div>
+      <div class="kv">
+        <div class="kv-row"><span>${t("Источник", "Source")}</span><strong>${esc(source)}</strong></div>
+        <div class="kv-row"><span>${t("Снимок", "Snapshot")}</span><strong>${esc(freshnessAge(f.recorded_at))}</strong></div>
+        <div class="kv-row"><span>${t("Фоновые задачи", "Background jobs")}</span><strong>${botChip}</strong></div>
+      </div>
+      ${stale && reasons ? `<div class="notice warn"><span class="notice-icon">${ICONS.warn}</span><div><strong>${t("Почему данные устарели", "Why the data is stale")}</strong><ul>${reasons}</ul></div></div>` : ""}
+      ${jobs.length ? `<div class="list">${rows}</div>` : `<p class="hint">${t("Статусов фоновых задач пока нет.", "No background job status yet.")}</p>`}
+    </section>`;
+  }
+
   function renderOverview() {
     const s = state.snapshot;
     const verdict = health();
@@ -699,8 +757,11 @@
           ${[["services", "Службы"], ["checks", "Проверки"], ["panel", "Панель"]].map(([key, label]) => `<label class="check-row"><input type="checkbox" data-dash="${key}" ${settings[key] ? "checked" : ""}> ${label}</label>`).join("")}
         </section>`
       : "";
+    const freshness = renderFreshness(s);
+    const freshnessStale = Boolean(s.freshness && s.freshness.stale);
     return [
       renderHero(verdict.tone, verdict.title, heroText),
+      freshnessStale ? freshness : "",
       `<div class="stat-grid">${metrics.join("")}</div>`,
       `<div class="quick-grid">
         ${renderQuick("Клиенты", fmtNumber(s.active_clients))}
@@ -718,6 +779,7 @@
         ${services.length > 6 ? '<button class="link-button" type="button" data-nav="services">Все службы</button>' : ""}
       </section>` : "",
       settings.panel ? panelPreview() : "",
+      freshnessStale ? "" : freshness,
     ].filter(Boolean).join("");
   }
 
