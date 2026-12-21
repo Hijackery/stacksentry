@@ -1751,7 +1751,7 @@ def create_app(
             payload["age"] = (
                 round(max(0.0, time.time() - recorded), 1) if recorded else None
             )
-            reason = scrub_text(str(exc))[:200] or "монитор не ответил"
+            reason = "живой снимок недоступен: монитор не ответил"
             payload["freshness"] = _freshness_payload(
                 "bot_snapshot",
                 recorded,

@@ -557,7 +557,7 @@ def test_status_falls_back_to_bot_snapshot_with_freshness(
     assert freshness["source"] == "bot_snapshot"
     assert freshness["stale"] is True
     assert freshness["age"] >= 600
-    assert any("panel down" in reason for reason in freshness["reasons"])
+    assert any("монитор не ответил" in reason for reason in freshness["reasons"])
     assert any("снимку" in reason for reason in freshness["reasons"])
     assert body["warnings"] == ["бот не отвечает"]
     jobs = {job["name"]: job for job in freshness["jobs"]}
