@@ -492,6 +492,16 @@ def test_traffic_api_reports_deltas_growth_and_forecast(
     assert TestClient(client.app).get("/api/traffic").status_code == 401
 
 
+def test_tabs_scroll_on_desktop() -> None:
+    static = Path(__file__).resolve().parents[1] / "stacksentry" / "webapp_static"
+    css = (static / "style.css").read_text(encoding="utf-8")
+    script = (static / "app.js").read_text(encoding="utf-8")
+    assert ".tabs.is-dragging" in css
+    assert "scrollbar-width: thin" in css
+    assert 'tabsBar.addEventListener("wheel"' in script
+    assert 'tabsBar.addEventListener("pointerdown"' in script
+
+
 def test_cookie_roundtrip_and_tamper() -> None:
     cookie = issue_cookie(SECRET, ADMIN_ID, 3600)
     assert verify_cookie(SECRET, cookie) == ADMIN_ID
