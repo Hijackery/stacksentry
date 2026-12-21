@@ -370,7 +370,9 @@ button.list-row:hover, .list-row.clickable:hover {
 .usage-value { margin: 8px 0 7px; font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .usage-card .row-sub { margin-top: 8px; }
 
-.toolbar { display: flex; gap: 8px; align-items: stretch; margin-bottom: 4px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-bottom: 4px; }
+.toolbar > * { min-width: 0; max-width: 100%; }
+.toolbar > .search, .toolbar > .select { flex: 1 1 160px; }
 .export-row { justify-content: flex-end; margin: 8px 0 12px; }
 .search { flex: 1; min-width: 0; }
 .search input, .select select {
@@ -379,6 +381,7 @@ button.list-row:hover, .list-row.clickable:hover {
   background: var(--surface-2); color: var(--text);
 }
 .select select { width: auto; min-width: 132px; }
+.toolbar > .select select { width: 100%; }
 .search input::placeholder { color: var(--muted); }
 
 .sub-row { padding: 11px 0; border-bottom: 1px solid var(--border); }
@@ -441,7 +444,12 @@ button.list-row:hover, .list-row.clickable:hover {
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: transparent; color: var(--muted); font-weight: 600;
 }
-.file-button { display: inline-flex; align-items: center; cursor: pointer; }
+.file-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; min-width: 0; max-width: 100%;
+}
+.file-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-actions > .ghost, .backup-actions > .primary { flex: 1 1 140px; }
 .backup-text {
   width: 100%; margin-top: 8px; padding: 8px; resize: vertical;
   border: 1px solid var(--border); border-radius: var(--radius-sm);

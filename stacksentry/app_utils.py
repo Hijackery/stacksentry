@@ -169,6 +169,18 @@ async def _safe_edit(
         logger.warning("Не удалось обновить статус: %s", exc)
 
 
+async def _delete_user_message(message: Message) -> None:
+    """Удаляет сообщение пользователя, чтобы оно не засоряло чат.
+
+    Telegram не даёт удалять чужие сообщения в группах и старые сообщения в
+    личке, поэтому отказ не должен ломать само действие.
+    """
+    try:
+        await message.delete()
+    except TelegramError as exc:
+        logger.debug("Не удалось удалить сообщение пользователя: %s", exc)
+
+
 def _alert_actions(
     findings: list[Finding], settings: Settings
 ) -> list[InlineKeyboardButton]:
