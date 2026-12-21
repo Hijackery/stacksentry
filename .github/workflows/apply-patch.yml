@@ -1,0 +1,53 @@
+name: apply-patch
+on:
+  push:
+    branches: [fix/root-terminal]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply patch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def edit(path, old, new):
+              p = Path(path)
+              t = p.read_text(encoding="utf-8")
+              assert t.count(old) == 1, (path, t.count(old))
+              p.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          S = "install.sh"
+          edit(S,
+              "TERMINAL_EXPLICIT=0\nTERMINAL_ALLOW_ROOT=0\nTERMINAL_ORIGIN=\"\"",
+              "TERMINAL_EXPLICIT=0\nTERMINAL_ALLOW_ROOT=1\nTERMINAL_ORIGIN=\"\"")
+          edit(S,
+              "  --terminal       поставить отдельный веб-терминал (TOTP, только localhost)\n  --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers\n  --no-root-terminal  выключить root-сессию, остальное сохранить",
+              "  --terminal       поставить отдельный веб-терминал (TOTP, root-сессия по умолчанию)\n  --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers\n  --no-root-terminal  выключить root-сессию, обычный shell без sudo")
+          edit(S,
+              '    if [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ]; then\n        _old_root="$(sed -n \'s/^TERMINAL_ALLOW_ROOT=//p\' "$TERM_ENV" 2>/dev/null | head -1)"\n        [ -n "$_old_root" ] && TERMINAL_ALLOW_ROOT="$_old_root"\n    fi',
+              '    # Root-сессия включена по умолчанию, в том числе при обновлении старой\n    # установки. Явный --no-root-terminal уже выставил 0 и ROOT_TERMINAL_EXPLICIT=1.\n    if [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ]; then\n        TERMINAL_ALLOW_ROOT=1\n    fi')
+
+          edit("stacksentry/__init__.py", '__version__ = "1.17.2"', '__version__ = "1.18.0"')
+
+          edit("stacksentry/terminal/static/index.html",
+              '        <input id="root" type="checkbox">\n        <span>Root-сессия <span class="danger">(sudo -i)</span></span>\n      </label>',
+              '        <input id="root" type="checkbox" checked>\n        <span>Root-сессия <span class="danger">(sudo -i)</span></span>\n      </label>\n      <p id="root-off" class="hint" hidden>\n        Обычный shell без root. Включить: <code>sudo bash install.sh --root-terminal</code>.\n      </p>')
+
+          J = "stacksentry/terminal/static/app.js"
+          edit(J,
+              '  const rootRow = $("root-row");\n',
+              '  const rootRow = $("root-row");\n  const rootOffEl = $("root-off");\n')
+          edit(J,
+              '      if (data.root) rootRow.hidden = false;\n',
+              '      if (data.root) rootRow.hidden = false;\n      else if (rootOffEl) rootOffEl.hidden = false;\n')
+          PY
+          git config user.name StackSentry
+          git config user.email bot@stacksentry.local
+          git commit -am "feat(terminal): enable root session by default"
+          git push
