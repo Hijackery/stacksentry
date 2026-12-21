@@ -19,6 +19,7 @@ from . import __version__, ui
 from .actions import ACTION_COMMAND, LOG_ERRORS, LOG_MORE, ActionError
 from .app_base import BotBase
 from .app_utils import (
+    _delete_user_message,
     _message_of,
     _safe_edit,
     _send_with_retry,
@@ -337,13 +338,15 @@ class CommandMixin(BotBase):
                 )
                 or "—"
             )
-            await self._reply_screen(
-                message,
+            await _delete_user_message(message)
+            await self._show_screen(
+                message.chat_id,
                 "💻 <b>Команда на сервер</b>\n\n"
                 "Пришлите команду следующим сообщением в любом разделе или "
                 "<code>/run &lt;команда&gt;</code>.\n\n"
                 f"Разрешено:\n{allowed}",
                 markup=self._main_menu(True),
+                bot=message.get_bot(),
             )
             return
         if context.user_data is not None:
@@ -353,22 +356,27 @@ class CommandMixin(BotBase):
     async def _request_command(
         self, message: Message, user_id: int, command: str
     ) -> None:
+        # Сообщение с командой убираем до ответа: экран подтверждения не должен
+        # висеть ответом на удалённое сообщение, а история чата — копиться.
+        await _delete_user_message(message)
         if command not in self.settings.command_allowlist:
             allowed = ", ".join(self.settings.command_allowlist) or "пусто"
-            await self._reply_screen(
-                message,
+            await self._show_screen(
+                message.chat_id,
                 "⛔ Команда не в белом списке.\n"
                 f"Разрешено: <code>{ui.esc(allowed)}</code>",
                 markup=self._main_menu(user_id),
+                bot=message.get_bot(),
             )
             return
         pending = self.actions.request(
             ACTION_COMMAND, command, command, owner_id=user_id
         )
-        await self._reply_screen(
-            message,
+        await self._show_screen(
+            message.chat_id,
             f"⚠️ Выполнить команду?\n<code>{ui.esc(command)}</code>",
             markup=ui.confirm_menu(ACTION_COMMAND, pending.token),
+            bot=message.get_bot(),
         )
 
     def _screen_lock(self, chat_id: int) -> asyncio.Lock:

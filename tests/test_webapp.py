@@ -1673,8 +1673,22 @@ def test_mini_app_has_backup_ui() -> None:
     assert "data-backup-export" in js
     assert "data-backup-dry-run" in js
     assert "data-backup-import" in js
+    assert "backup-actions" in js
     assert "Бэкап и восстановление" in js
     assert "Backup and restore" in js
+
+
+def test_mini_app_maintenance_controls_wrap_on_mobile() -> None:
+    """Кнопки «Обслуживания» не должны вылезать за экран телефона."""
+    from stacksentry.settings import BASE_DIR
+
+    css = (BASE_DIR / "stacksentry" / "webapp_static" / "style.css").read_text(
+        encoding="utf-8"
+    )
+    assert ".toolbar { display: flex; flex-wrap: wrap;" in css
+    assert ".toolbar > * { min-width: 0; max-width: 100%; }" in css
+    assert ".backup-actions > .ghost, .backup-actions > .primary" in css
+    assert "text-overflow: ellipsis" in css
 
 
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:

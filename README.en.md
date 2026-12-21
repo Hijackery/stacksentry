@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.16.0**. The project is public:
+Current version: **1.17.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -429,7 +429,8 @@ screen, so no chain of messages piles up (Details and Collapse are the exception
 they expand the same screen).
 
 **A server command can be sent from any section**. Just send it as a message (or
-`/run <command>`). The bot asks for confirmation and returns the output. Only safe
+`/run <command>`). The bot asks for confirmation, returns the output and removes
+the command message from the chat, so the history stays clean. Only safe
 diagnostic commands from `COMMAND_ALLOWLIST` are allowed; `/run` without arguments
 lists them. There is no arbitrary shell.
 
@@ -808,6 +809,9 @@ What happens:
   normal setup; disable it with `--no-root-terminal`;
 - terminal secrets (TOTP, tickets, access token, bot token) are **not passed**
   to the PTY: the shell gets only PATH/TERM/LANG/HOME/USER;
+- on a phone the web terminal has an on-screen keypad: the `⌨` button opens
+  arrows, Tab, Enter/Backspace, Ctrl/Alt and special characters; Ctrl and Alt
+  also apply to the system keyboard;
 - the “Terminal” tab inside the Mini App appears when `WEBAPP_TERMINAL_ORIGIN`
   is set. With automatic HTTPS the installer publishes the terminal at
   `term.<host>` and writes the address; for a custom domain use

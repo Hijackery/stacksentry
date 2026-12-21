@@ -416,3 +416,27 @@ def test_setup_rejects_non_admin(tmp_path) -> None:  # type: ignore[no-untyped-d
         "/api/setup", json={"initData": _init_data(user_id=99)}
     )
     assert response.status_code == 403
+
+
+def test_terminal_has_virtual_keyboard() -> None:
+    """На телефоне нужны экранные стрелки, модификаторы и спецсимволы."""
+    static = (
+        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
+    )
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    assert 'id="keyboard-toggle"' in html
+    assert 'id="virtual-keys"' in html
+    assert 'aria-controls="virtual-keys"' in html
+    assert 'data-key="up"' in html
+    assert 'data-key="left"' in html
+    assert 'data-mod="ctrl"' in html
+    assert 'data-mod="alt"' in html
+    assert 'data-key="&amp;"' in html
+    assert "KEY_SEQUENCES" in js
+    assert '"\\u001b[A"' in js
+    assert "function withMods(" in js
+    assert "function sendTerminal(" in js
+    assert ".keys {" in css
+    assert ".key-mod.active" in css

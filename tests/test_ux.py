@@ -483,6 +483,57 @@ async def test_run_rejects_command_outside_allowlist(bot_app: MonitorBot) -> Non
     assert "не в белом списке" in text
 
 
+async def test_run_slash_command_message_is_deleted(bot_app: MonitorBot) -> None:
+    """«/run» не должен оставаться в истории чата."""
+    telegram_bot = AsyncMock()
+    update = _message_update(
+        telegram_bot, chat_type=ChatType.PRIVATE, user_id=ADMIN_ID, text="/run free -h"
+    )
+    context = _Context()
+    context.user_data = {}
+
+    await bot_app.cmd_run(update, context)  # type: ignore[arg-type]
+
+    deleted = telegram_bot.delete_message.await_args
+    assert deleted is not None
+    assert deleted.kwargs["message_id"] == 1
+    assert "Выполнить команду" in telegram_bot.send_message.await_args.kwargs["text"]
+
+
+async def test_plain_command_message_is_deleted(bot_app: MonitorBot) -> None:
+    """Текст команды, присланный следующим сообщением, тоже удаляется."""
+    telegram_bot = AsyncMock()
+    update = _message_update(
+        telegram_bot, chat_type=ChatType.PRIVATE, user_id=ADMIN_ID, text="free -h"
+    )
+    context = _Context()
+    context.user_data = {}
+
+    await bot_app.on_text(update, context)  # type: ignore[arg-type]
+
+    deleted = telegram_bot.delete_message.await_args
+    assert deleted is not None
+    assert deleted.kwargs["message_id"] == 1
+    assert "Выполнить команду" in telegram_bot.send_message.await_args.kwargs["text"]
+
+
+async def test_run_command_survives_delete_failure(bot_app: MonitorBot) -> None:
+    """Если Telegram не дал удалить сообщение, подтверждение всё равно уходит."""
+    from telegram.error import TelegramError
+
+    telegram_bot = AsyncMock()
+    telegram_bot.delete_message.side_effect = TelegramError("message can't be deleted")
+    update = _message_update(
+        telegram_bot, chat_type=ChatType.PRIVATE, user_id=ADMIN_ID, text="/run free -h"
+    )
+    context = _Context()
+    context.user_data = {}
+
+    await bot_app.cmd_run(update, context)  # type: ignore[arg-type]
+
+    assert "Выполнить команду" in telegram_bot.send_message.await_args.kwargs["text"]
+
+
 async def test_previous_screen_is_edited_in_place(bot_app: MonitorBot) -> None:
     """Переход между меню правит тот же сообщение, а не шлёт новое."""
     bot = AsyncMock()

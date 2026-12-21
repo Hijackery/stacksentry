@@ -661,12 +661,14 @@ def _render_help_en(is_admin: bool) -> str:
         "",
         "💻 <b>Server command</b>",
         "Send a whitelisted command or <code>/run df -h</code>. "
-        "Only safe commands from <code>COMMAND_ALLOWLIST</code>, without a shell.",
+        "Only safe commands from <code>COMMAND_ALLOWLIST</code>, without a shell. "
+        "The command message is removed from the chat afterwards.",
         "",
         "🔐 <b>Security</b>",
         "• Commands and buttons work only in the administrator private chat.",
         "• 2FA (TOTP) is optional for Mini App login and dangerous actions.",
-        "• The terminal uses a separate TOTP for every session.",
+        "• The terminal uses a separate TOTP for every session; it has an "
+        "on-screen keypad ⌨ for phones.",
         "• Confirmation tokens, audit log and secret masking are built in.",
         "",
         "🩺 <b>Troubleshooting</b>",
@@ -803,12 +805,12 @@ def render_help(
         "• Обновления StackSentry: «❓ Помощь» → «🔄 Проверить обновления» "
         "или раздел «Помощь» в Mini App; при наличии — кнопка «⬆️ Обновить» "
         "(подтверждение + свежий TOTP).",
-        "Примеры: <code>/run os_logs</code>, <code>/run failed_units</code>, "
-        "<code>/run sockets</code>.",
+        "Примеры: <code>/run os_logs</code>, <code>/run sockets</code>.",
         "",
         "💻 <b>Команда на сервер</b>",
         "Пришлите команду или <code>/run df -h</code>: только безопасные команды из "
         "<code>COMMAND_ALLOWLIST</code>, без shell. Список: <code>/run</code>.",
+        "Сообщение с командой бот удаляет из чата.",
         "",
         "📈 <b>Что значат цифры</b>",
         "CPU, RAM, Диск — проценты: 🟢 норма, 🟡 близко к пределу, 🔴 плохо. Load — "

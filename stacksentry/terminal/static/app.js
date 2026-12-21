@@ -16,6 +16,8 @@
   const setupEl = $("setup");
   const setupQr = $("setup-qr");
   const setupSecret = $("setup-secret");
+  const keysToggle = $("keyboard-toggle");
+  const keysEl = $("virtual-keys");
 
   // initData приходит из Telegram (hash) или от родительского Mini App через
   // postMessage. В URL его не оставляем — это одноразовый админ-креденшел.
@@ -64,6 +66,26 @@
   let term = null;
   let fit = null;
   let rootSession = false;
+  const keyMods = { ctrl: false, alt: false };
+
+  // Последовательности для экранных клавиш: однобуквенные символы берутся из
+  // data-key как есть, именованные — из этой таблицы.
+  const KEY_SEQUENCES = {
+    esc: "\u001b",
+    tab: "\t",
+    enter: "\r",
+    backspace: "\u007f",
+    delete: "\u001b[3~",
+    space: " ",
+    up: "\u001b[A",
+    down: "\u001b[B",
+    right: "\u001b[C",
+    left: "\u001b[D",
+    home: "\u001b[H",
+    end: "\u001b[F",
+    pgup: "\u001b[5~",
+    pgdn: "\u001b[6~",
+  };
 
   function setError(text) {
     errorEl.textContent = text || "";
@@ -113,6 +135,36 @@
     }
   }
 
+  function sendTerminal(data) {
+    if (!data) return;
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
+  }
+
+  function updateModButtons() {
+    if (!keysEl) return;
+    for (const button of keysEl.querySelectorAll("[data-mod]")) {
+      const active = Boolean(keyMods[button.dataset.mod]);
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+
+  function withMods(input) {
+    let out = input;
+    if (keyMods.ctrl && out.length === 1) {
+      const code = out.toUpperCase().charCodeAt(0);
+      if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
+      keyMods.ctrl = false;
+      updateModButtons();
+    }
+    if (keyMods.alt && out.length === 1) {
+      out = "\u001b" + out;
+      keyMods.alt = false;
+      updateModButtons();
+    }
+    return out;
+  }
+
   function sendResize() {
     if (!socket || socket.readyState !== WebSocket.OPEN || !term) return;
     socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
@@ -141,7 +193,7 @@
         term.loadAddon(fit);
         term.open($("terminal"));
         term.onData((data) => {
-          if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
+          sendTerminal(withMods(data));
         });
         term.onResize(sendResize);
       }
@@ -226,6 +278,44 @@
     if (event.key === "Enter") connect();
   });
   $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));
+
+  if (keysToggle && keysEl) {
+    keysToggle.addEventListener("click", () => {
+      const open = keysEl.hidden;
+      keysEl.hidden = !open;
+      keysToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      keysToggle.classList.toggle("active", open);
+      if (fit && term) {
+        fit.fit();
+        sendResize();
+      }
+    });
+    // На телефоне нажатие на кнопку не должно уводить фокус из терминала,
+    // иначе пропадает системная клавиатура и печать перестаёт работать.
+    keysEl.addEventListener("pointerdown", (event) => {
+      const target = event.target;
+      if (target && target.closest && target.closest("button")) {
+        event.preventDefault();
+      }
+    });
+    keysEl.addEventListener("click", (event) => {
+      const target = event.target;
+      const button = target && target.closest ? target.closest("button") : null;
+      if (!button) return;
+      const mod = button.dataset.mod;
+      if (mod && mod in keyMods) {
+        keyMods[mod] = !keyMods[mod];
+        updateModButtons();
+        return;
+      }
+      const raw = button.dataset.key;
+      if (!raw) return;
+      const seq = Object.prototype.hasOwnProperty.call(KEY_SEQUENCES, raw)
+        ? KEY_SEQUENCES[raw]
+        : raw;
+      sendTerminal(withMods(seq));
+    });
+  }
   window.addEventListener("resize", () => {
     if (fit && term) {
       fit.fit();

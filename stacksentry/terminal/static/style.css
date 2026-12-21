@@ -124,6 +124,24 @@ code { color: var(--accent); word-break: break-all; }
 .badge.root { background: rgba(255, 107, 107, .15); color: var(--danger); }
 .conn { margin-left: auto; color: var(--ok); }
 .conn.down { color: var(--danger); }
+.key-toggle { min-width: 44px; padding: 0 8px; font-size: 17px; line-height: 1; }
+.key-toggle.active { border-color: var(--accent); color: var(--accent); }
+.keys {
+  display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start;
+  max-height: 34dvh; overflow-y: auto; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border); background: var(--panel-2);
+}
+.key {
+  flex: 1 0 auto; min-width: 44px; min-height: 44px; padding: 0 10px;
+  cursor: pointer; touch-action: manipulation;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--panel); color: var(--text); font-size: 14px;
+}
+.key:active { border-color: var(--accent); color: var(--accent); }
+.key-mod.active {
+  background: var(--accent); border-color: var(--accent); color: #04202d; font-weight: 650;
+}
+.key-wide { flex: 1 0 110px; }
 .terminal {
   flex: 1;
   min-height: 0;
@@ -152,6 +170,9 @@ code { color: var(--accent); word-break: break-all; }
   .brand { flex: 1 1 auto; }
   .conn { margin-left: 0; }
   .ghost { min-height: 36px; padding: 0 10px; }
+  .key-toggle { min-width: 40px; }
+  .key { min-width: 40px; min-height: 42px; padding: 0 8px; font-size: 13px; }
+  .keys { gap: 5px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
   .terminal { padding: 4px 4px 8px; }
   .login { padding: 16px 10px; }
   .card { padding: 18px 16px; border-radius: 12px; }

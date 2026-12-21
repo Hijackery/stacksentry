@@ -1225,7 +1225,7 @@
           <option value="telegram">${t("Отправить в Telegram", "Send to Telegram")}</option>
           <option value="s3">${t("Загрузить в S3", "Upload to S3")}</option>
         </select></div></div>
-        <div class="toolbar">
+        <div class="toolbar backup-actions">
           <button class="ghost" type="button" data-backup-export${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "export" ? t("Готовлю…", "Preparing…") : t("Создать бэкап", "Create backup")}</button>
           <label class="ghost file-button"><span id="backup-file-name">${state.backupFile ? esc(state.backupFile.name) : t("Выбрать файл", "Choose file")}</span><input id="backup-file" type="file" accept=".json,application/json" hidden></label>
           <button class="ghost" type="button" data-backup-dry-run${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "dry" ? t("Проверяю…", "Checking…") : t("Проверить", "Check")}</button>
