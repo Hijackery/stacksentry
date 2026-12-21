@@ -16,67 +16,52 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          NL = chr(10)
+          BS = chr(92)
 
-          def sub(path, old, new):
-              p = Path(path)
-              text = p.read_text(encoding="utf-8")
-              assert text.count(old) == 1, (path, text.count(old))
-              p.write_text(text.replace(old, new), encoding="utf-8")
+          term = Path("stacksentry/terminal/static/app.js")
+          lines = term.read_text(encoding="utf-8").splitlines(keepends=True)
+          start = next(i for i, line in enumerate(lines) if line.startswith("  function withMods(input) {"))
+          end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("  function sendResize"))
+          assert lines[end - 1].strip() == ""
+          new_fn = [
+              "  function withMods(input) {" + NL,
+              "    const ctrl = keyMods.ctrl;" + NL,
+              "    const alt = keyMods.alt;" + NL,
+              "    if (!ctrl && !alt) return input;" + NL,
+              "    // Модификатор «липкий» ровно на одно нажатие: иначе после Ctrl и стрелки" + NL,
+              "    // он остаётся включённым, и следующие буквы превращаются в управляющие." + NL,
+              "    keyMods.ctrl = false;" + NL,
+              "    keyMods.alt = false;" + NL,
+              "    updateModButtons();" + NL,
+              "    let out = input;" + NL,
+              "    if (out.length !== 1) return out;" + NL,
+              "    if (ctrl) {" + NL,
+              "      const code = out.toUpperCase().charCodeAt(0);" + NL,
+              "      if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);" + NL,
+              "    }" + NL,
+              '    if (alt) out = "' + BS + 'u001b" + out;' + NL,
+              "    return out;" + NL,
+              "  }" + NL,
+              NL,
+          ]
+          lines[start:end] = new_fn
+          term.write_text("".join(lines), encoding="utf-8")
 
-          sub(
-              "stacksentry/terminal/static/app.js",
-              r'''  function withMods(input) {
-              let out = input;
-              if (keyMods.ctrl && out.length === 1) {
-                const code = out.toUpperCase().charCodeAt(0);
-                if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
-                keyMods.ctrl = false;
-                updateModButtons();
-              }
-              if (keyMods.alt && out.length === 1) {
-                out = "\u001b" + out;
-                keyMods.alt = false;
-                updateModButtons();
-              }
-              return out;
-            }''',
-              r'''  function withMods(input) {
-              const ctrl = keyMods.ctrl;
-              const alt = keyMods.alt;
-              if (!ctrl && !alt) return input;
-              // Модификатор «липкий» ровно на одно нажатие: иначе после Ctrl и стрелки
-              // он остаётся включённым, и следующие буквы превращаются в управляющие.
-              keyMods.ctrl = false;
-              keyMods.alt = false;
-              updateModButtons();
-              let out = input;
-              if (out.length !== 1) return out;
-              if (ctrl) {
-                const code = out.toUpperCase().charCodeAt(0);
-                if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
-              }
-              if (alt) out = "\u001b" + out;
-              return out;
-            }''',
-          )
-          sub(
-              "stacksentry/webapp_static/app.js",
-              r'''    if (result.kind === "export") {
-              const label = result.delivery === "s3"
-                ? t("Загружено в S3", "Uploaded to S3")
-                : t("Отправлено в Telegram", "Sent to Telegram");
-              return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
-            }''',
-              r'''    if (result.kind === "export") {
-              const labels = {
-                download: t("Файл скачан", "File downloaded"),
-                s3: t("Загружено в S3", "Uploaded to S3"),
-                telegram: t("Отправлено в Telegram", "Sent to Telegram"),
-              };
-              const label = labels[result.delivery] || "";
-              return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
-            }''',
-          )
+          web = Path("stacksentry/webapp_static/app.js")
+          lines = web.read_text(encoding="utf-8").splitlines(keepends=True)
+          idx = next(i for i, line in enumerate(lines) if "const label = result.delivery ===" in line)
+          assert "Отправлено в Telegram" in lines[idx + 2]
+          indent = lines[idx][: len(lines[idx]) - len(lines[idx].lstrip())]
+          lines[idx : idx + 3] = [
+              indent + "const labels = {" + NL,
+              indent + '  download: t("Файл скачан", "File downloaded"),' + NL,
+              indent + '  s3: t("Загружено в S3", "Uploaded to S3"),' + NL,
+              indent + '  telegram: t("Отправлено в Telegram", "Sent to Telegram"),' + NL,
+              indent + "};" + NL,
+              indent + 'const label = labels[result.delivery] || "";' + NL,
+          ]
+          web.write_text("".join(lines), encoding="utf-8")
           PY
           rm -f .github/workflows/apply-patch.yml
           git config user.name "Hijackery"
