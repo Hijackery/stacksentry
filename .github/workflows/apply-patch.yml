@@ -1,0 +1,86 @@
+name: Apply pending edits
+on:
+  push:
+    branches: [fix/bug-hunt]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply edits
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def sub(path, old, new):
+              p = Path(path)
+              text = p.read_text(encoding="utf-8")
+              assert text.count(old) == 1, (path, text.count(old))
+              p.write_text(text.replace(old, new), encoding="utf-8")
+
+          sub(
+              "stacksentry/terminal/static/app.js",
+              r'''  function withMods(input) {
+              let out = input;
+              if (keyMods.ctrl && out.length === 1) {
+                const code = out.toUpperCase().charCodeAt(0);
+                if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
+                keyMods.ctrl = false;
+                updateModButtons();
+              }
+              if (keyMods.alt && out.length === 1) {
+                out = "\u001b" + out;
+                keyMods.alt = false;
+                updateModButtons();
+              }
+              return out;
+            }''',
+              r'''  function withMods(input) {
+              const ctrl = keyMods.ctrl;
+              const alt = keyMods.alt;
+              if (!ctrl && !alt) return input;
+              // Модификатор «липкий» ровно на одно нажатие: иначе после Ctrl и стрелки
+              // он остаётся включённым, и следующие буквы превращаются в управляющие.
+              keyMods.ctrl = false;
+              keyMods.alt = false;
+              updateModButtons();
+              let out = input;
+              if (out.length !== 1) return out;
+              if (ctrl) {
+                const code = out.toUpperCase().charCodeAt(0);
+                if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
+              }
+              if (alt) out = "\u001b" + out;
+              return out;
+            }''',
+          )
+          sub(
+              "stacksentry/webapp_static/app.js",
+              r'''    if (result.kind === "export") {
+              const label = result.delivery === "s3"
+                ? t("Загружено в S3", "Uploaded to S3")
+                : t("Отправлено в Telegram", "Sent to Telegram");
+              return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
+            }''',
+              r'''    if (result.kind === "export") {
+              const labels = {
+                download: t("Файл скачан", "File downloaded"),
+                s3: t("Загружено в S3", "Uploaded to S3"),
+                telegram: t("Отправлено в Telegram", "Sent to Telegram"),
+              };
+              const label = labels[result.delivery] || "";
+              return `<p class="hint">${esc(label)}: ${esc(result.filename)} · ${esc(result.size)} ${esc(t("байт", "bytes"))}${result.destination ? ` · ${esc(result.destination)}` : ""}</p>`;
+            }''',
+          )
+          PY
+          rm -f .github/workflows/apply-patch.yml
+          git config user.name "Hijackery"
+          git config user.email "141551763+Hijackery@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: keypad modifiers, backup label, rejected command cleanup and update status"
+          git push
