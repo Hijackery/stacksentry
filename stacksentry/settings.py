@@ -221,6 +221,13 @@ class Settings:
     alert_notify_recovery: bool = True
     #: Через сколько минут держащееся warning эскалировать до critical (0 = выкл).
     alert_escalate_minutes: int = 0
+    #: Отдельные маршруты для инцидентов и дайджестов (пусто = обычные).
+    alert_incident_chat_id: int | None = None
+    alert_incident_topic_id: int | None = None
+    alert_digest_chat_id: int | None = None
+    alert_digest_topic_id: int | None = None
+    #: Через сколько минут повторять напоминание о нерешённом алерте (0 = выкл).
+    alert_repeat_minutes: int = 0
 
     #: Дополнительные проверки инфраструктуры.
     inode_warn: float = 85.0
@@ -382,6 +389,11 @@ def _build_settings() -> Settings:
         alert_quiet_end=env_str("ALERT_QUIET_END").strip(),
         alert_notify_recovery=env_bool("ALERT_NOTIFY_RECOVERY", True),
         alert_escalate_minutes=env_int("ALERT_ESCALATE_MINUTES", 0, minimum=0),
+        alert_incident_chat_id=env_int("ALERT_INCIDENT_CHAT_ID", 0) or None,
+        alert_incident_topic_id=env_int("ALERT_INCIDENT_TOPIC_ID", 0) or None,
+        alert_digest_chat_id=env_int("ALERT_DIGEST_CHAT_ID", 0) or None,
+        alert_digest_topic_id=env_int("ALERT_DIGEST_TOPIC_ID", 0) or None,
+        alert_repeat_minutes=env_int("ALERT_REPEAT_MINUTES", 0, minimum=0),
         inode_warn=env_float("INODE_WARN", 85.0),
         inode_crit=env_float("INODE_CRIT", 95.0),
         check_failed_units=env_bool("CHECK_FAILED_UNITS", True),

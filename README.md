@@ -16,7 +16,7 @@
 системы, перезагрузка) выполняются только по кнопке с подтверждением и только
 администратором.
 
-Текущая версия: **1.19.0**. Проект публичный:
+Текущая версия: **1.20.0**. Проект публичный:
 [документация](docs/README.md), [политика безопасности](SECURITY.md).
 Проверку обновлений можно запустить кнопкой «Проверить обновления» в боте,
 в разделе «Помощь» Mini App или через `sudo stacksentry-menu update-check`;
@@ -654,6 +654,11 @@ sudo stacksentry-menu apt-logs 100
 | `ALERT_CRITICAL_TOPIC_ID` | тема в чате critical (для групп с topics) |
 | `ALERT_WARNING_CHAT_ID` | отдельный чат для warning |
 | `ALERT_WARNING_TOPIC_ID` | тема в чате warning |
+| `ALERT_INCIDENT_CHAT_ID` | отдельный чат для инцидентов (алертов) |
+| `ALERT_INCIDENT_TOPIC_ID` | тема в чате инцидентов |
+| `ALERT_DIGEST_CHAT_ID` | отдельный чат для дайджестов и сводок |
+| `ALERT_DIGEST_TOPIC_ID` | тема в чате дайджестов |
+| `ALERT_REPEAT_MINUTES` | через сколько минут повторять напоминание о нерешённом алерте (`0` = выкл) |
 | `ALERT_QUIET_START` | начало тихих часов, `HH:MM` |
 | `ALERT_QUIET_END` | конец тихих часов, `HH:MM` |
 | `ALERT_NOTIFY_RECOVERY` | `1`: присылать «восстановлено» при возврате в норму |

@@ -685,16 +685,30 @@ class JobsMixin(BotBase):
         if not rows:
             return
         quiet = self._quiet_hours()
-        routes: dict[str, tuple[tuple[int, int | None], ...]] = {}
+        routes: dict[tuple[str, str], tuple[tuple[int, int | None], ...]] = {}
         groups: dict[tuple[tuple[int, int | None], ...], list[sqlite3.Row]] = {}
+        seen: set[tuple[str, str, str, str]] = set()
         for row in rows:
             severity = str(row["severity"])
             # Ночью копим предупреждения и отправляем дайджестом утром.
             if quiet and severity != "critical":
                 continue
-            if severity not in routes:
-                routes[severity] = tuple(await self._alert_targets(severity))
-            route = routes[severity]
+            # Одинаковые по смыслу находки в одном batch не дублируем.
+            signature = (
+                str(row["rule"]),
+                severity,
+                str(row["title"]),
+                str(row["detail"]),
+            )
+            if signature in seen:
+                continue
+            seen.add(signature)
+            key = (severity, "incident")
+            if key not in routes:
+                routes[key] = tuple(
+                    await self._alert_targets(severity, kind="incident")
+                )
+            route = routes[key]
             if not route:
                 continue
             groups.setdefault(route, []).append(row)
@@ -795,7 +809,7 @@ class JobsMixin(BotBase):
         if snapshot.warnings:
             lines.append(f"Предупреждений: {len(snapshot.warnings)}")
         text = "\n".join(lines)
-        for chat_id, thread_id in await self._alert_targets("warning"):
+        for chat_id, thread_id in await self._alert_targets("warning", kind="digest"):
             await self._notify(chat_id, text, thread_id=thread_id)
 
     async def _heartbeat(self) -> None:

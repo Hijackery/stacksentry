@@ -455,8 +455,24 @@ class MonitorBot(CommandMixin, JobsMixin):
                 delivered = False
         return delivered
 
-    async def _alert_targets(self, severity: str = "") -> list[tuple[int, int | None]]:
-        """Маршрут алерта: отдельный чат/topic по severity или общий fallback."""
+    async def _alert_targets(
+        self, severity: str = "", *, kind: str = ""
+    ) -> list[tuple[int, int | None]]:
+        """Маршрут алерта: инциденты, дайджесты, severity или общий fallback."""
+        if kind == "incident" and self.settings.alert_incident_chat_id:
+            return [
+                (
+                    self.settings.alert_incident_chat_id,
+                    self.settings.alert_incident_topic_id,
+                )
+            ]
+        if kind == "digest" and self.settings.alert_digest_chat_id:
+            return [
+                (
+                    self.settings.alert_digest_chat_id,
+                    self.settings.alert_digest_topic_id,
+                )
+            ]
         if severity == "critical" and self.settings.alert_critical_chat_id:
             return [
                 (

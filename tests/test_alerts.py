@@ -101,6 +101,40 @@ def engine(
     return AlertEngine(make_settings(**overrides), storage)
 
 
+def test_repeat_reminder_after_interval(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    """Нерешённый алерт повторяется через ALERT_REPEAT_MINUTES."""
+    alerts = engine(
+        make_settings,
+        storage,
+        alert_cooldown=1800,
+        alert_repeat_minutes=15,
+    )
+    snap = snapshot(metrics(99.0))
+
+    first = alerts.update(alerts.evaluate(snap))
+    assert first and first[0].title and not first[0].title.startswith("🔁")
+    alerts.mark_sent([item.state_key for item in first], at=time.time() - 1200)
+
+    repeated = alerts.update(alerts.evaluate(snap))
+
+    assert len(repeated) == 1
+    assert repeated[0].title.startswith("🔁")
+    assert "Без изменений" in repeated[0].detail
+
+
+def test_no_repeat_reminder_when_disabled(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    alerts = engine(make_settings, storage, alert_cooldown=1800, alert_repeat_minutes=0)
+    snap = snapshot(metrics(99.0))
+    first = alerts.update(alerts.evaluate(snap))
+    alerts.mark_sent([item.state_key for item in first], at=time.time() - 1200)
+
+    assert alerts.update(alerts.evaluate(snap)) == []
+
+
 def test_healthy_snapshot_produces_nothing(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:
