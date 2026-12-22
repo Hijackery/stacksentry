@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.21.1**. The project is public:
+Current version: **1.22.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -493,6 +493,7 @@ items by words:
 sudo stacksentry-menu              # interactive menu
 sudo stacksentry-menu show         # settings (secrets masked)
 sudo stacksentry-menu keys         # which keys may be changed
+stacksentry-menu explain PANEL_TIMEOUT   # what a setting means
 stacksentry-menu check PANEL_TIMEOUT 20   # validate without changes (no root)
 sudo stacksentry-menu set PANEL_TIMEOUT 20
 sudo stacksentry-menu restart       # apply
@@ -558,72 +559,127 @@ Worth knowing:
 
 ## Settings
 
-All parameters live in `/opt/stacksentry/.env`; a commented example is in
-[`.env.example`](.env.example). Process environment variables take precedence
-over the file.
+All parameters live in `/opt/stacksentry/.env`; a commented example with every
+key is in [`.env.example`](.env.example). Process environment variables take
+precedence over the file.
+
+You can change settings in three ways:
+
+- `sudo stacksentry-menu` — a menu grouped by topic; before asking for a value it
+explains what the key means and shows an example;
+- `stacksentry-menu explain KEY` — what a setting means; `stacksentry-menu check
+  KEY VALUE` — validate without changes; `sudo stacksentry-menu set KEY VALUE` —
+  change it and restart the bot;
+- edit `.env` by hand, then run `sudo stacksentry-menu restart`.
+
+### Telegram and administrators
 
 | Key | Meaning |
 |---|---|
+| `LANGUAGE` | default bot and Mini App language: `ru` or `en` |
 | `TELEGRAM_BOT_TOKEN` | bot token from @BotFather |
-| `TELEGRAM_ADMIN_IDS` | administrator IDs, comma-separated |
-| `ALERT_CHAT_ID` | alert chat (empty: admins in private) |
-| `TELEGRAM_API_URL` | custom Bot API or proxy (official by default) |
-| `PANEL_URL` | panel address, e.g. `https://panel.example.com:2053` |
-| `PANEL_BASE_PATH` | “Panel URL” (`webBasePath`), if set |
-| `PANEL_API_TOKEN` | panel token (3X-UI `node-sync`, Remnawave, S-UI `Token`, Hiddify admin UUID) |
+| `TELEGRAM_ADMIN_IDS` | Telegram administrator IDs, comma-separated; only they see buttons and commands |
+| `TELEGRAM_API_URL` | Bot API address: official or a custom server/proxy |
+
+### Alert routes
+
+| Key | Meaning |
+|---|---|
+| `ALERT_CHAT_ID` | shared alert chat; empty — administrators in private |
+| `ALERT_CRITICAL_CHAT_ID` | separate chat for critical alerts |
+| `ALERT_CRITICAL_TOPIC_ID` | topic in the critical chat (for groups with topics) |
+| `ALERT_WARNING_CHAT_ID` | separate chat for warnings |
+| `ALERT_WARNING_TOPIC_ID` | topic in the warning chat |
+| `ALERT_INCIDENT_CHAT_ID` | separate chat for incidents |
+| `ALERT_INCIDENT_TOPIC_ID` | topic in the incident chat |
+| `ALERT_DIGEST_CHAT_ID` | separate chat for digests and summaries |
+| `ALERT_DIGEST_TOPIC_ID` | topic in the digest chat |
+
+### Notifications, repeats and quiet hours
+
+| Key | Meaning |
+|---|---|
+| `ALERT_REPEAT_MINUTES` | repeat the reminder about an unresolved alert every N minutes (`0` = off) |
+| `ALERT_ESCALATE_MINUTES` | escalate a persisting warning to critical after N minutes (`0` = off) |
+| `ALERT_NOTIFY_RECOVERY` | `1`: send a “recovered” message when the problem clears |
+| `ALERT_QUIET_START` | quiet hours start, `HH:MM`; warnings collect into a digest, critical alerts arrive at once |
+| `ALERT_QUIET_END` | quiet hours end, `HH:MM`; set together with `ALERT_QUIET_START` |
+| `HEARTBEAT_URL` | dead-man's switch: GET-ping the URL while the bot is alive |
+| `HEARTBEAT_INTERVAL` | heartbeat period, seconds (minimum 30) |
+| `INBOUND_TRAFFIC_WARN_GB` | used inbound traffic for a warning, GB (`0` = off) |
+| `INBOUND_TRAFFIC_CRIT_GB` | used inbound traffic for a critical alert, GB (`0` = off) |
+
+### Panel and access
+
+| Key | Meaning |
+|---|---|
 | `PANEL_TYPE` | `3x-ui`, `marzban`, `marzneshin`, `pasarguard`, `remnawave`, `s-ui`, `hiddify` or `outline` |
-| `PANEL_USERNAME` | Marzban username (`PANEL_TYPE=marzban` only) |
-| `PANEL_PASSWORD` | Marzban password (`PANEL_TYPE=marzban` only) |
-| `PANEL_VERIFY_TLS` | verify the panel TLS certificate |
+| `PANEL_URL` | panel address, e.g. `https://panel.example.com:2053`; for Outline — the full address with its secret path |
+| `PANEL_BASE_PATH` | “Panel URL” (`webBasePath`) for 3X-UI, if set |
+| `PANEL_API_TOKEN` | panel token: 3X-UI `node-sync`, Remnawave, S-UI `Token`, Hiddify admin UUID |
+| `PANEL_USERNAME` | administrator login for Marzban, Marzneshin or PasarGuard |
+| `PANEL_PASSWORD` | administrator password for Marzban, Marzneshin or PasarGuard |
+| `PANEL_VERIFY_TLS` | verify the panel TLS certificate (`true`/`false`; `false` only for localhost) |
 | `PANEL_CA_BUNDLE` | custom CA file (PEM); overrides `PANEL_VERIFY_TLS` |
-| `PANEL_TIMEOUT` | panel request timeout, seconds |
+| `PANEL_ALLOW_INSECURE` | allow `http://`/no TLS for a non-localhost panel (not recommended) |
+| `PANEL_TIMEOUT` | how many seconds to wait for the panel reply |
+
+### Monitoring and thresholds
+
+| Key | Meaning |
+|---|---|
 | `SERVICES` | services to watch, comma-separated (`x-ui,fail2ban`) |
-| `DISK_PATH` | path to check for free space |
-| `CPU_WARN` | CPU warning threshold, % |
-| `CPU_CRIT` | CPU critical threshold, % |
-| `MEM_WARN` | memory warning threshold, % |
-| `MEM_CRIT` | memory critical threshold, % |
-| `DISK_WARN` | disk warning threshold, % |
-| `DISK_CRIT` | disk critical threshold, % |
-| `INODE_WARN` | inode warning threshold, % |
-| `INODE_CRIT` | inode critical threshold, % |
+| `DISK_PATH` | directory whose free space is checked |
+| `CPU_WARN` | CPU load for a warning, % |
+| `CPU_CRIT` | CPU load for a critical alert, % (higher than `CPU_WARN`) |
+| `MEM_WARN` | used memory for a warning, % |
+| `MEM_CRIT` | used memory for a critical alert, % (higher than `MEM_WARN`) |
+| `DISK_WARN` | used disk space for a warning, % |
+| `DISK_CRIT` | used disk space for a critical alert, % (higher than `DISK_WARN`) |
+| `INODE_WARN` | used inodes for a warning, % |
+| `INODE_CRIT` | used inodes for a critical alert, % (higher than `INODE_WARN`) |
+| `ALERT_HYSTERESIS` | how far a metric must recover before an alert clears, % |
+| `ALERT_CONFIRM_CHECKS` | consecutive checks needed to confirm an alert (2 filters spikes) |
+| `ALERT_RECOVERY_CHECKS` | consecutive checks needed to confirm recovery |
+| `ALERT_COOLDOWN` | how often an active alert repeats, seconds |
+| `EXPIRING_SOON_DAYS` | days before expiry when a subscription is “soon” |
+
+### Intervals, actions and updates
+
+| Key | Meaning |
+|---|---|
+| `CHECK_INTERVAL` | background check period, seconds (minimum 15) |
+| `ACTION_COOLDOWN` | pause between identical actions, seconds; protects from button spam |
+| `CONFIRM_TTL` | confirmation button lifetime, seconds (minimum 10) |
+| `COMMAND_TIMEOUT` | allowlisted command timeout, seconds (minimum 30) |
+| `COMMAND_ALLOWLIST` | safe diagnostic commands (aliases, see above) |
+| `UPDATE_NOTIFY` | `1`: notify admins about a new StackSentry commit in main |
+| `UPDATE_CHECK_INTERVAL` | background update check period, seconds (minimum 3600) |
+
+### Additional checks
+
+| Key | Meaning |
+|---|---|
 | `CHECK_FAILED_UNITS` | `1`: check failed systemd units |
 | `CHECK_FAILED_UNITS_IGNORE` | noisy units, comma-separated; `none` shows all |
 | `CHECK_TLS` | `1`: check the panel TLS certificate expiry |
 | `CHECK_TLS_HOSTS` | extra `host:port` entries to check TLS expiry |
-| `CHECK_BACKUP_PATH` | backup file or directory to check |
+| `CHECK_BACKUP_PATH` | backup file or directory to check freshness |
 | `CHECK_BACKUP_MAX_AGE_H` | maximum backup age, hours |
 | `CHECK_HTTP_URLS` | external HTTP URLs, comma-separated |
 | `CHECK_DNS_HOSTS` | DNS names, comma-separated |
 | `CHECK_SMART` | `1`: check SMART via smartctl (optional) |
-| `ALERT_HYSTERESIS` | how far a metric must recover before an alert clears, % |
-| `ALERT_CONFIRM_CHECKS` | consecutive checks needed to confirm an alert |
-| `ALERT_RECOVERY_CHECKS` | consecutive checks needed to confirm recovery |
-| `ALERT_COOLDOWN` | how often an active alert repeats, seconds |
-| `LANGUAGE` | default bot and Mini App language: `ru` or `en` |
-| `ALERT_CRITICAL_CHAT_ID` | separate chat for critical |
-| `ALERT_CRITICAL_TOPIC_ID` | topic in the critical chat |
-| `ALERT_WARNING_CHAT_ID` | separate chat for warning |
-| `ALERT_WARNING_TOPIC_ID` | topic in the warning chat |
-| `ALERT_INCIDENT_CHAT_ID` | separate chat for incidents (alerts) |
-| `ALERT_INCIDENT_TOPIC_ID` | topic in the incident chat |
-| `ALERT_DIGEST_CHAT_ID` | separate chat for digests and summaries |
-| `ALERT_DIGEST_TOPIC_ID` | topic in the digest chat |
-| `ALERT_REPEAT_MINUTES` | repeat an unresolved alert reminder after N minutes (`0` = off) |
-| `ALERT_QUIET_START` | quiet hours start, `HH:MM` |
-| `ALERT_QUIET_END` | quiet hours end, `HH:MM` |
-| `ALERT_NOTIFY_RECOVERY` | `1`: send a “recovered” message when back to normal |
-| `ALERT_ESCALATE_MINUTES` | escalate a persisting warning to critical after N minutes (`0` = off) |
-| `HEARTBEAT_URL` | dead-man's switch: GET-ping this URL while the bot is alive |
-| `HEARTBEAT_INTERVAL` | heartbeat period, seconds (minimum 30) |
-| `INBOUND_TRAFFIC_WARN_GB` | absolute inbound traffic warning threshold, GB (`0` = off) |
-| `INBOUND_TRAFFIC_CRIT_GB` | absolute inbound traffic critical threshold, GB |
-| `EXPIRING_SOON_DAYS` | days before expiry when a subscription is “soon” |
-| `CHECK_INTERVAL` | background check period, seconds (minimum 15) |
-| `UPDATE_NOTIFY` | `1`: notify admins about a new StackSentry commit in main |
-| `UPDATE_CHECK_INTERVAL` | background update check period, seconds (minimum 3600) |
-| `ACTION_COOLDOWN` | pause between identical actions, seconds |
-| `CONFIRM_TTL` | confirmation button lifetime, seconds |
+
+Besides CPU/RAM/disk, the bot checks inode usage, failed systemd units, the
+panel TLS certificate expiry, backup freshness, external HTTP URLs and DNS.
+Everything is enabled in `.env`. SMART is off by default and needs
+`smartmontools` (`CHECK_SMART=1`). The disk fill forecast is built from a week
+of history and appears in the summary when less than a week remains.
+
+### 2FA, Mini App and terminal
+
+| Key | Meaning |
+|---|---|
 | `TOTP_SECRET` | TOTP secret (base32) for 2FA; empty: disabled |
 | `TOTP_REQUIRED` | `1`: require a code for Mini App login and dangerous bot actions |
 | `ELEVATION_TTL` | how long an unlock lasts, seconds |
@@ -637,14 +693,17 @@ over the file.
 | `WEBAPP_SECRET` | cookie signing secret (≥ 32 chars) |
 | `WEBAPP_SESSION_TTL` | Mini App session lifetime, seconds |
 | `WEBAPP_METRICS_TOKEN` | Bearer token for `/metrics` (empty: public) |
+
+### Backups, paths and logs
+
+| Key | Meaning |
+|---|---|
 | `BACKUP_S3_ENDPOINT` | HTTPS endpoint of an S3-compatible store (or loopback HTTP) |
 | `BACKUP_S3_BUCKET` | bucket for encrypted backups |
 | `BACKUP_S3_REGION` | SigV4 region (default `us-east-1`) |
 | `BACKUP_S3_PREFIX` | key prefix (default `stacksentry/`) |
 | `BACKUP_S3_ACCESS_KEY` | S3 access key |
 | `BACKUP_S3_SECRET_KEY` | S3 secret key (never logged or exported) |
-| `COMMAND_TIMEOUT` | allowlisted command timeout, seconds |
-| `COMMAND_ALLOWLIST` | safe diagnostic commands (aliases, see above) |
 | `STATE_PATH` | SQLite database |
 | `LOG_PATH` | log file |
 | `LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
@@ -659,6 +718,25 @@ private. For a shared chat, add the bot there, send a message and find the chat 
 
 Remember: alerts contain addresses, subscriptions and traffic: everyone in the
 group will see them. Commands and buttons still work only in private chat.
+
+Alerts first go to the SQLite outbox. If Telegram is unavailable, the bot retries
+sending after a restart instead of losing the event. Identical events are
+deduplicated.
+
+An alert and its recovery are confirmed by several checks in a row
+(`ALERT_CONFIRM_CHECKS`, `ALERT_RECOVERY_CHECKS`): a single CPU spike, a panel
+timeout or a short service restart does not become a false alarm.
+
+Different severities can use different chats and topics. During quiet hours
+warnings accumulate and arrive in one digest after `ALERT_QUIET_END`, while
+critical alerts are delivered at once.
+
+### Observability
+
+- `/healthz` returns `ok` and the version; `/metrics` exposes Prometheus metrics
+  (`stacksentry_up`, version, number of samples and alerts in the outbox).
+- `WEBAPP_METRICS_TOKEN` protects `/metrics` with a Bearer token.
+- `LOG_JSON=1` enables JSON logs for journald and aggregators.
 
 ### Mini App (optional, read-only)
 

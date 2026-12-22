@@ -1628,6 +1628,11 @@ def test_mini_app_has_help_tab() -> None:
     assert "stacksentry.pins" in js
     assert "Настроить дашборд" in js
     assert "renderServiceDetail" in js
+    # Вкладка «Помощь» объясняет, где менять настройки и как узнать значение ключа.
+    assert '["Настройки", "Все настройки хранятся в <code>.env</code>' in js
+    assert '["Settings", "All settings are in <code>.env</code>' in js
+    assert "stacksentry-menu explain KEY" in js
+    assert "Пороги и алерты" in js
 
 
 def test_mini_app_has_audit_tab() -> None:

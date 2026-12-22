@@ -659,6 +659,14 @@ def _render_help_en(is_admin: bool) -> str:
         "• Reboot with confirmation. Long actions run in the background.",
         "• StackSentry updates: ❓ Help → 🔄 Check for updates.",
         "",
+        "⚙️ <b>Settings</b> — <code>sudo stacksentry-menu</code>. Sections: "
+        "Telegram and notifications, Panel and access, Thresholds and alerts, "
+        "Mini App and terminal, Maintenance. Every prompt explains what the key "
+        "means and shows an example.",
+        "Explain a setting: <code>stacksentry-menu explain KEY</code>. Check a value "
+        "without changes: <code>stacksentry-menu check KEY VALUE</code>. Change it: "
+        "<code>sudo stacksentry-menu set KEY VALUE</code>, then restart.",
+        "",
         "💻 <b>Server command</b>",
         "Send a whitelisted command or <code>/run df -h</code>. "
         "Only safe commands from <code>COMMAND_ALLOWLIST</code>, without a shell. "
@@ -781,7 +789,6 @@ def render_help(
         "🌐 <b>Панели</b>",
         "3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline. "
         "Доступ — токен, логин/пароль или секретный путь.",
-        "Тип и ключи: <code>sudo stacksentry-menu</code> (пункты 8–12).",
         "Рестарт ядра: 3X-UI, Marzban, Marzneshin, PasarGuard, S-UI; у остальных — "
         "через «Сервисы».",
         "",
@@ -800,11 +807,8 @@ def render_help(
             if restart_ok
             else "для этой панели недоступен; используйте «Сервисы»."
         ),
-        "• Перезагрузка — с подтверждением. Всё идёт в фоне, отчёт придёт сам; "
-        "после нового ядра бот напомнит перезагрузиться.",
-        "• Обновления StackSentry: «❓ Помощь» → «🔄 Проверить обновления» "
-        "или раздел «Помощь» в Mini App; при наличии — кнопка «⬆️ Обновить» "
-        "(подтверждение + свежий TOTP).",
+        "• Перезагрузка — с подтверждением; отчёт придёт сам.",
+        "• Обновления StackSentry — «❓ Помощь» → «🔄 Проверить обновления».",
         "Примеры: <code>/run os_logs</code>, <code>/run sockets</code>.",
         "",
         "💻 <b>Команда на сервер</b>",
@@ -827,18 +831,20 @@ def render_help(
         "• Подтверждение, одноразовый токен, аудит, маскирование секретов.",
         "• Отдельный пользователь, привилегии — через узкий sudoers-список.",
         "",
-        "⚙️ <b>Настройки</b> — <code>sudo stacksentry-menu</code>: тип и адрес "
-        "панели, токен или логин/пароль, webBasePath, пороги, службы, логи, "
-        "рестарт, обновление, удаление.",
-        "Пункт «Что найдено на сервере» покажет ОС, панели и VPN-стек.",
+        "⚙️ <b>Настройки</b> — <code>sudo stacksentry-menu</code>. Разделы: Telegram "
+        "и уведомления, Панель и доступы, Пороги и алерты, Mini App и терминал, "
+        "Обслуживание. В каждом пункте написано, что значит ключ, и дан пример.",
+        "Описание: <code>stacksentry-menu explain KEY</code>; проверка без изменений: "
+        "<code>stacksentry-menu check KEY VALUE</code>; изменить: "
+        "<code>sudo stacksentry-menu set KEY VALUE</code> и перезапустить.",
         "",
         "🩺 <b>Если что-то не работает</b>",
         "1. Прочитайте сообщение бота — там причина.",
         "2. <code>/services</code> → «Рестарт» → «Журнал».",
         "3. <code>/stack</code> — что бот реально нашёл.",
-        "4. «Панель» — API, <code>PANEL_TYPE</code>, адрес и токен/логин. Для 3X-UI "
-        "нужен scope <code>node-sync</code>/<code>admin</code>, а "
-        "<code>PANEL_BASE_PATH</code> — «URL панели», не <code>/panel</code>.",
+        "4. «Панель» — API, адрес и токен/логин; для 3X-UI нужен scope "
+        "<code>node-sync</code>, а <code>PANEL_BASE_PATH</code> — «URL панели», "
+        "не <code>/panel</code>.",
         "5. Журнал: <code>journalctl -u stacksentry-bot -n 50</code>.",
         "",
         "📚 <b>Документация</b> — github.com/Hijackery/stacksentry/tree/main/docs",

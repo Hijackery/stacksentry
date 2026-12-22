@@ -16,7 +16,7 @@
 системы, перезагрузка) выполняются только по кнопке с подтверждением и только
 администратором.
 
-Текущая версия: **1.21.1**. Проект публичный:
+Текущая версия: **1.22.0**. Проект публичный:
 [документация](docs/README.md), [политика безопасности](SECURITY.md).
 Проверку обновлений можно запустить кнопкой «Проверить обновления» в боте,
 в разделе «Помощь» Mini App или через `sudo stacksentry-menu update-check`;
@@ -505,6 +505,7 @@ upgrade/full-upgrade. `phased` и «запустить релиз» (`do-release
 sudo stacksentry-menu              # интерактивное меню
 sudo stacksentry-menu show         # настройки (секреты замаскированы)
 sudo stacksentry-menu keys         # какие ключи разрешено менять
+stacksentry-menu explain PANEL_TIMEOUT   # что значит настройка
 stacksentry-menu check PANEL_TIMEOUT 20   # проверка без изменений (без root)
 sudo stacksentry-menu set PANEL_TIMEOUT 20
 sudo stacksentry-menu restart       # применить
@@ -572,36 +573,107 @@ sudo stacksentry-menu apt-logs 100
 
 ## Настройки
 
-Все параметры находятся в `/opt/stacksentry/.env`; пример с комментариями:
-[`.env.example`](.env.example). Переменные окружения процесса имеют приоритет
-над файлом.
+Все параметры хранятся в `/opt/stacksentry/.env`; пример с комментариями к каждому
+ключу: [`.env.example`](.env.example). Переменные окружения процесса имеют
+приоритет над файлом.
 
-| Ключ | Значение |
+Настройки можно менять так:
+
+- `sudo stacksentry-menu` — меню по темам; перед вводом значения оно объясняет,
+  что значит ключ, и показывает пример;
+- `stacksentry-menu explain KEY` — что значит настройка; `stacksentry-menu check
+  KEY VALUE` — проверить значение без изменений; `sudo stacksentry-menu set KEY
+  VALUE` — изменить и перезапустить бота;
+- вручную в `.env`, после чего выполнить `sudo stacksentry-menu restart`.
+
+### Telegram и администраторы
+
+| Ключ | Что делает |
 |---|---|
+| `LANGUAGE` | язык бота и Mini App по умолчанию: `ru` или `en` |
 | `TELEGRAM_BOT_TOKEN` | токен бота от @BotFather |
-| `TELEGRAM_ADMIN_IDS` | ID администраторов через запятую |
-| `ALERT_CHAT_ID` | чат для алертов (пусто: админам в личку) |
-| `TELEGRAM_API_URL` | свой Bot API или прокси (по умолчанию официальный) |
-| `PANEL_URL` | адрес панели, например `https://panel.example.com:2053` |
-| `PANEL_BASE_PATH` | «URL панели» (`webBasePath`), если задан |
-| `PANEL_API_TOKEN` | токен панели (3X-UI `node-sync`, Remnawave, S-UI `Token`, Hiddify admin UUID) |
+| `TELEGRAM_ADMIN_IDS` | Telegram ID администраторов через запятую; только им доступны кнопки и команды |
+| `TELEGRAM_API_URL` | адрес Bot API: официальный или свой сервер/прокси |
+
+### Маршруты алертов
+
+| Ключ | Что делает |
+|---|---|
+| `ALERT_CHAT_ID` | общий чат для алертов; пусто — администраторам в личку |
+| `ALERT_CRITICAL_CHAT_ID` | отдельный чат для критических алертов |
+| `ALERT_CRITICAL_TOPIC_ID` | тема в чате критических алертов (для групп с темами) |
+| `ALERT_WARNING_CHAT_ID` | отдельный чат для предупреждений |
+| `ALERT_WARNING_TOPIC_ID` | тема в чате предупреждений |
+| `ALERT_INCIDENT_CHAT_ID` | отдельный чат для инцидентов |
+| `ALERT_INCIDENT_TOPIC_ID` | тема в чате инцидентов |
+| `ALERT_DIGEST_CHAT_ID` | отдельный чат для дайджестов и сводок |
+| `ALERT_DIGEST_TOPIC_ID` | тема в чате дайджестов |
+
+### Уведомления, повторы и тихие часы
+
+| Ключ | Что делает |
+|---|---|
+| `ALERT_REPEAT_MINUTES` | повторять напоминание о нерешённом алерте каждые N минут (`0` = выкл) |
+| `ALERT_ESCALATE_MINUTES` | через сколько минут держащийся warning эскалировать до critical (`0` = выкл) |
+| `ALERT_NOTIFY_RECOVERY` | `1`: присылать «восстановлено», когда проблема прошла |
+| `ALERT_QUIET_START` | начало тихих часов, `HH:MM`; warning копятся до дайджеста, critical приходит сразу |
+| `ALERT_QUIET_END` | конец тихих часов, `HH:MM`; задаётся вместе с `ALERT_QUIET_START` |
+| `HEARTBEAT_URL` | dead-man's switch: GET-пинг URL, пока бот жив |
+| `HEARTBEAT_INTERVAL` | период heartbeat-пинга, сек (минимум 30) |
+| `INBOUND_TRAFFIC_WARN_GB` | израсходованный трафик inbound'а для warning, ГБ (`0` = выкл) |
+| `INBOUND_TRAFFIC_CRIT_GB` | израсходованный трафик inbound'а для critical, ГБ (`0` = выкл) |
+
+### Панель и доступы
+
+| Ключ | Что делает |
+|---|---|
 | `PANEL_TYPE` | `3x-ui`, `marzban`, `marzneshin`, `pasarguard`, `remnawave`, `s-ui`, `hiddify` или `outline` |
-| `PANEL_USERNAME` | логин Marzban (только для `PANEL_TYPE=marzban`) |
-| `PANEL_PASSWORD` | пароль Marzban (только для `PANEL_TYPE=marzban`) |
-| `PANEL_VERIFY_TLS` | проверять TLS-сертификат панели |
+| `PANEL_URL` | адрес панели, например `https://panel.example.com:2053`; для Outline — полный адрес с секретным путём |
+| `PANEL_BASE_PATH` | «URL панели» (`webBasePath`) для 3X-UI, если задан |
+| `PANEL_API_TOKEN` | токен панели: 3X-UI `node-sync`, Remnawave, S-UI `Token`, Hiddify admin UUID |
+| `PANEL_USERNAME` | логин администратора для Marzban, Marzneshin или PasarGuard |
+| `PANEL_PASSWORD` | пароль администратора для Marzban, Marzneshin или PasarGuard |
+| `PANEL_VERIFY_TLS` | проверять TLS-сертификат панели (`true`/`false`; `false` только для localhost) |
 | `PANEL_CA_BUNDLE` | свой CA-файл (PEM); перекрывает `PANEL_VERIFY_TLS` |
 | `PANEL_ALLOW_INSECURE` | разрешить `http://`/без TLS для панели не на localhost (не рекомендуется) |
-| `PANEL_TIMEOUT` | таймаут запросов к панели, сек |
-| `SERVICES` | службы под наблюдением, через запятую (`x-ui,fail2ban`) |
-| `DISK_PATH` | что проверять по месту |
-| `CPU_WARN` | порог предупреждения по CPU, % |
-| `CPU_CRIT` | порог критического CPU, % |
-| `MEM_WARN` | порог предупреждения по памяти, % |
-| `MEM_CRIT` | порог критической памяти, % |
-| `DISK_WARN` | порог предупреждения по диску, % |
-| `DISK_CRIT` | порог критического диска, % |
-| `INODE_WARN` | порог предупреждения по inode, % |
-| `INODE_CRIT` | порог критического inode, % |
+| `PANEL_TIMEOUT` | сколько секунд ждать ответ панели |
+
+### Наблюдение и пороги
+
+| Ключ | Что делает |
+|---|---|
+| `SERVICES` | службы под наблюдением через запятую (`x-ui,fail2ban`) |
+| `DISK_PATH` | каталог, по которому проверяется свободное место |
+| `CPU_WARN` | загрузка CPU для предупреждения, % |
+| `CPU_CRIT` | загрузка CPU для критического алерта, % (больше `CPU_WARN`) |
+| `MEM_WARN` | занятая память для предупреждения, % |
+| `MEM_CRIT` | занятая память для критического алерта, % (больше `MEM_WARN`) |
+| `DISK_WARN` | занятое место на диске для предупреждения, % |
+| `DISK_CRIT` | занятое место на диске для критического алерта, % (больше `DISK_WARN`) |
+| `INODE_WARN` | занятые inode для предупреждения, % |
+| `INODE_CRIT` | занятые inode для критического алерта, % (больше `INODE_WARN`) |
+| `ALERT_HYSTERESIS` | на сколько % метрика должна отойти назад, чтобы снять алерт |
+| `ALERT_CONFIRM_CHECKS` | сколько проверок подряд подтверждают срабатывание (2 отсекает всплески) |
+| `ALERT_RECOVERY_CHECKS` | сколько проверок подряд подтверждают восстановление |
+| `ALERT_COOLDOWN` | как часто повторять активный алерт, сек |
+| `EXPIRING_SOON_DAYS` | за сколько дней подписка считается истекающей |
+
+### Периодичность, действия и обновления
+
+| Ключ | Что делает |
+|---|---|
+| `CHECK_INTERVAL` | период фоновой проверки, сек (минимум 15) |
+| `ACTION_COOLDOWN` | пауза между одинаковыми действиями, сек; защита от спама кнопками |
+| `CONFIRM_TTL` | сколько живёт кнопка подтверждения, сек (минимум 10) |
+| `COMMAND_TIMEOUT` | таймаут разрешённых команд, сек (минимум 30) |
+| `COMMAND_ALLOWLIST` | безопасные команды диагностики (алиасы, см. раздел выше) |
+| `UPDATE_NOTIFY` | `1`: уведомлять админов о новом commit StackSentry в main |
+| `UPDATE_CHECK_INTERVAL` | период фоновой проверки обновлений, сек (минимум 3600) |
+
+### Дополнительные проверки
+
+| Ключ | Что делает |
+|---|---|
 | `CHECK_FAILED_UNITS` | `1`: проверять упавшие systemd-юниты |
 | `CHECK_FAILED_UNITS_IGNORE` | юниты-шум через запятую; `none` показывать все |
 | `CHECK_TLS` | `1`: проверять срок TLS-сертификата панели |
@@ -611,34 +683,18 @@ sudo stacksentry-menu apt-logs 100
 | `CHECK_HTTP_URLS` | внешние HTTP-адреса через запятую |
 | `CHECK_DNS_HOSTS` | DNS-имена через запятую |
 | `CHECK_SMART` | `1`: проверять SMART через smartctl (опционально) |
-| `ALERT_HYSTERESIS` | на сколько % метрика должна отойти назад, чтобы снять алерт |
-| `ALERT_CONFIRM_CHECKS` | сколько проверок подряд подтверждают срабатывание (2 отсекает всплески) |
-| `ALERT_RECOVERY_CHECKS` | сколько проверок подряд подтверждают восстановление |
-| `ALERT_COOLDOWN` | как часто повторять активный алерт, сек |
-| `LANGUAGE` | язык бота и Mini App по умолчанию: `ru` или `en` |
-| `ALERT_CRITICAL_CHAT_ID` | отдельный чат для critical |
-| `ALERT_CRITICAL_TOPIC_ID` | тема в чате critical (для групп с topics) |
-| `ALERT_WARNING_CHAT_ID` | отдельный чат для warning |
-| `ALERT_WARNING_TOPIC_ID` | тема в чате warning |
-| `ALERT_INCIDENT_CHAT_ID` | отдельный чат для инцидентов (алертов) |
-| `ALERT_INCIDENT_TOPIC_ID` | тема в чате инцидентов |
-| `ALERT_DIGEST_CHAT_ID` | отдельный чат для дайджестов и сводок |
-| `ALERT_DIGEST_TOPIC_ID` | тема в чате дайджестов |
-| `ALERT_REPEAT_MINUTES` | через сколько минут повторять напоминание о нерешённом алерте (`0` = выкл) |
-| `ALERT_QUIET_START` | начало тихих часов, `HH:MM` |
-| `ALERT_QUIET_END` | конец тихих часов, `HH:MM` |
-| `ALERT_NOTIFY_RECOVERY` | `1`: присылать «восстановлено» при возврате в норму |
-| `ALERT_ESCALATE_MINUTES` | через сколько минут держащийся warning эскалировать до critical (`0` = выкл) |
-| `HEARTBEAT_URL` | dead-man's switch: GET-пинг URL, пока бот жив |
-| `HEARTBEAT_INTERVAL` | период heartbeat-пинга, сек (минимум 30) |
-| `INBOUND_TRAFFIC_WARN_GB` | абсолютный трафик inbound'а для warning, ГБ (`0` = выкл) |
-| `INBOUND_TRAFFIC_CRIT_GB` | абсолютный трафик inbound'а для critical, ГБ |
-| `EXPIRING_SOON_DAYS` | за сколько дней подписка считается истекающей |
-| `CHECK_INTERVAL` | период фоновой проверки, сек (минимум 15) |
-| `UPDATE_NOTIFY` | `1`: уведомлять админов о новом commit StackSentry в main |
-| `UPDATE_CHECK_INTERVAL` | период фоновой проверки обновлений, сек (минимум 3600) |
-| `ACTION_COOLDOWN` | пауза между одинаковыми действиями, сек |
-| `CONFIRM_TTL` | сколько живёт кнопка подтверждения, сек |
+
+Кроме CPU/RAM/диска бот проверяет inode, упавшие systemd-юниты, срок
+TLS-сертификата панели, свежесть бэкапа, внешние HTTP-адреса и DNS. Всё
+включается в `.env`: `CHECK_FAILED_UNITS`, `CHECK_TLS`, `CHECK_BACKUP_PATH`,
+`CHECK_HTTP_URLS`, `CHECK_DNS_HOSTS`. SMART выключен по умолчанию и требует
+`smartmontools` (`CHECK_SMART=1`). Прогноз заполнения диска строится по истории
+за неделю и появляется в сводке, когда до 100% остаётся меньше недели.
+
+### 2FA, Mini App и терминал
+
+| Ключ | Что делает |
+|---|---|
 | `TOTP_SECRET` | секрет TOTP (base32) для 2FA; пусто: 2FA выключена |
 | `TOTP_REQUIRED` | `1`: требовать код для входа в Mini App и опасных действий бота |
 | `ELEVATION_TTL` | сколько действует разблокировка после кода, сек |
@@ -652,21 +708,24 @@ sudo stacksentry-menu apt-logs 100
 | `WEBAPP_SECRET` | секрет подписи cookie Mini App (≥ 32 символов) |
 | `WEBAPP_SESSION_TTL` | срок жизни сессии Mini App, сек |
 | `WEBAPP_METRICS_TOKEN` | Bearer-токен для `/metrics` (пусто: без авторизации) |
+
+### Бэкапы, пути и журналы
+
+| Ключ | Что делает |
+|---|---|
 | `BACKUP_S3_ENDPOINT` | HTTPS-адрес S3-совместимого хранилища (или loopback HTTP) |
 | `BACKUP_S3_BUCKET` | bucket для зашифрованных бэкапов |
 | `BACKUP_S3_REGION` | регион для SigV4 (по умолчанию `us-east-1`) |
 | `BACKUP_S3_PREFIX` | префикс ключей (по умолчанию `stacksentry/`) |
 | `BACKUP_S3_ACCESS_KEY` | access key S3 |
 | `BACKUP_S3_SECRET_KEY` | secret key S3 (не попадает в логи и экспорт) |
-| `COMMAND_TIMEOUT` | таймаут разрешённых команд, сек |
-| `COMMAND_ALLOWLIST` | безопасные команды диагностики (алиасы, см. раздел выше) |
 | `STATE_PATH` | база SQLite |
 | `LOG_PATH` | файл лога |
 | `LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
 | `LOG_JSON` | `1`: писать логи одной JSON-строкой для journald/агрегатора |
 | `SUDO_WRAPPER` | путь к `stacksentry-ctl` |
 
-### Куда приходят алерты
+### Как приходят алерты
 
 `ALERT_CHAT_ID` можно оставить пустым, тогда алерты приходят в личку всем ID из
 `TELEGRAM_ADMIN_IDS`. Для общего чата добавьте туда бота, отправьте сообщение и
@@ -686,15 +745,6 @@ sudo stacksentry-menu apt-logs 100
 Для разных severity можно задать разные чаты и темы. В тихие часы warning
 накапливаются и уходят одним дайджестом после `ALERT_QUIET_END`, а critical
 доставляется сразу.
-
-### Дополнительные проверки
-
-Кроме CPU/RAM/диска бот проверяет inode, упавшие systemd-юниты, срок
-TLS-сертификата панели, свежесть бэкапа, внешние HTTP-адреса и DNS. Всё
-включается в `.env`: `CHECK_FAILED_UNITS`, `CHECK_TLS`, `CHECK_BACKUP_PATH`,
-`CHECK_HTTP_URLS`, `CHECK_DNS_HOSTS`. SMART выключен по умолчанию и требует
-`smartmontools` (`CHECK_SMART=1`). Прогноз заполнения диска строится по истории
-за неделю и появляется в сводке, когда до 100% остаётся меньше недели.
 
 ### Наблюдаемость
 

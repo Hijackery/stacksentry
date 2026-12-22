@@ -6,6 +6,7 @@
 #          sudo stacksentry-menu status     # состояние службы
 #          sudo stacksentry-menu show       # настройки (секреты замаскированы)
 #          sudo stacksentry-menu keys       # какие ключи можно менять
+#          stacksentry-menu explain PANEL_TIMEOUT   # что значит настройка
 #          sudo stacksentry-menu set PANEL_TIMEOUT 20
 #          stacksentry-menu check PANEL_TIMEOUT 20   # проверка без изменений (без root)
 #          sudo stacksentry-menu restart | logs [N] | update | uninstall [--purge]
@@ -63,6 +64,7 @@ SUB_DIAG=(
     "2|Показать настройки (секреты замаскированы)"
     "3|Журнал бота (последние 50 строк)"
     "4|Что найдено на сервере (ОС, панели, VPN)"
+    "5|Что значит каждая настройка"
     "0|Назад"
 )
 
@@ -308,40 +310,65 @@ EDITABLE_KEYS=(
     COMMAND_ALLOWLIST LOG_LEVEL LANGUAGE
 )
 
-#: Разумные подсказки для пошагового изменения.
+#: Понятное описание каждой настройки: показывается перед вводом значения
+#: и командой `stacksentry-menu explain KEY`. Все ключи из EDITABLE_KEYS
+#: обязаны иметь описание (это проверяет тест).
 declare -A KEY_HINT=(
-    [TELEGRAM_BOT_TOKEN]="токен от @BotFather (вид 123456:AA...)"
-    [TELEGRAM_ADMIN_IDS]="ID администраторов через запятую"
-    [ALERT_CHAT_ID]="ID чата для алертов (число, у групп отрицательное) или пусто — тогда админам в личку"
-    [PANEL_URL]="адрес панели, например https://panel.example.com:2053"
-    [PANEL_BASE_PATH]="webBasePath 3X-UI; у S-UI/Hiddify путь обычно уже в PANEL_URL"
-    [PANEL_API_TOKEN]="токен панели (3X-UI node-sync / Remnawave / S-UI / Hiddify)"
-    [PANEL_TYPE]="3x-ui, marzban, marzneshin, pasarguard, remnawave, s-ui, hiddify или outline"
-    [PANEL_USERNAME]="логин администратора Marzban"
-    [PANEL_PASSWORD]="пароль администратора Marzban"
-    [SERVICES]="юниты под наблюдением, через запятую"
-    [LOG_LEVEL]="DEBUG, INFO, WARNING или ERROR"
-    [LANGUAGE]="язык интерфейса: ru или en"
-    [TELEGRAM_API_URL]="https://api.telegram.org или адрес своего Bot API"
-    [ALERT_CRITICAL_CHAT_ID]="чат для критических алертов; пусто — общий ALERT_CHAT_ID"
-    [ALERT_CRITICAL_TOPIC_ID]="тема в чате критических алертов (для групп с темами)"
-    [ALERT_WARNING_CHAT_ID]="чат для предупреждений; пусто — общий ALERT_CHAT_ID"
-    [ALERT_WARNING_TOPIC_ID]="тема в чате предупреждений"
-    [ALERT_INCIDENT_CHAT_ID]="чат для инцидентов; пусто — обычные маршруты"
-    [ALERT_INCIDENT_TOPIC_ID]="тема в чате инцидентов"
-    [ALERT_DIGEST_CHAT_ID]="чат для дайджестов; пусто — обычные маршруты"
-    [ALERT_DIGEST_TOPIC_ID]="тема в чате дайджестов"
-    [ALERT_REPEAT_MINUTES]="через сколько минут повторять напоминание о нерешённом алерте (0 — выкл)"
-    [ALERT_ESCALATE_MINUTES]="через сколько минут эскалировать warning до critical (0 — выкл)"
-    [ALERT_NOTIFY_RECOVERY]="1 — присылать «восстановлено», 0 — не присылать"
-    [ALERT_QUIET_START]="начало тихих часов HH:MM или пусто"
-    [ALERT_QUIET_END]="конец тихих часов HH:MM или пусто"
-    [HEARTBEAT_URL]="URL dead-man's switch или пусто"
-    [HEARTBEAT_INTERVAL]="интервал heartbeat в секундах"
-    [INBOUND_TRAFFIC_WARN_GB]="порог трафика inbound'а, ГБ (0 — выкл)"
-    [INBOUND_TRAFFIC_CRIT_GB]="критический порог трафика inbound'а, ГБ (0 — выкл)"
-    [PANEL_TIMEOUT]="таймаут запросов к панели, секунд"
-    [PANEL_CA_BUNDLE]="путь к PEM-сертификату или пусто"
+    # Telegram
+    [TELEGRAM_BOT_TOKEN]="токен бота от @BotFather, вид 123456789:AA...; без него бот не запустится"
+    [TELEGRAM_ADMIN_IDS]="Telegram ID администраторов через запятую, например 11111111,22222222; только им доступны кнопки и команды"
+    [TELEGRAM_API_URL]="адрес Bot API: https://api.telegram.org или свой сервер/прокси, с http:// или https://"
+    # Маршруты алертов
+    [ALERT_CHAT_ID]="ID чата для всех алертов; пусто — алерты приходят администраторам в личку. У групп ID отрицательный"
+    [ALERT_CRITICAL_CHAT_ID]="отдельный чат для критических алертов; пусто — общий ALERT_CHAT_ID или личка админов"
+    [ALERT_CRITICAL_TOPIC_ID]="номер темы в чате критических алертов; нужен только для групп с темами, иначе пусто"
+    [ALERT_WARNING_CHAT_ID]="отдельный чат для предупреждений; пусто — общий ALERT_CHAT_ID или личка админов"
+    [ALERT_WARNING_TOPIC_ID]="номер темы в чате предупреждений; для групп с темами"
+    [ALERT_INCIDENT_CHAT_ID]="отдельный чат для инцидентов; пусто — обычные маршруты"
+    [ALERT_INCIDENT_TOPIC_ID]="номер темы в чате инцидентов"
+    [ALERT_DIGEST_CHAT_ID]="отдельный чат для дайджестов и сводок; пусто — обычные маршруты"
+    [ALERT_DIGEST_TOPIC_ID]="номер темы в чате дайджестов"
+    # Уведомления
+    [ALERT_REPEAT_MINUTES]="повторять напоминание о нерешённом алерте каждые N минут; 0 — не повторять"
+    [ALERT_ESCALATE_MINUTES]="через сколько минут держащийся warning перевести в critical; 0 — не эскалировать"
+    [ALERT_NOTIFY_RECOVERY]="1 — присылать сообщение «восстановлено», когда проблема прошла; 0 — не присылать"
+    [ALERT_QUIET_START]="начало тихих часов в формате HH:MM, например 23:00; в тихие часы warning копятся до дайджеста, critical приходит сразу"
+    [ALERT_QUIET_END]="конец тихих часов в формате HH:MM, например 08:00; задаётся вместе с ALERT_QUIET_START"
+    [HEARTBEAT_URL]="URL сервиса-сторожа (например, healthchecks.io): бот пингует его, пока жив; пусто — выключено"
+    [HEARTBEAT_INTERVAL]="как часто отправлять heartbeat, секунд (не меньше 30)"
+    [INBOUND_TRAFFIC_WARN_GB]="порог израсходованного трафика inbound'а в ГБ для предупреждения; 0 — выключено"
+    [INBOUND_TRAFFIC_CRIT_GB]="порог израсходованного трафика inbound'а в ГБ для критического алерта; 0 — выключено"
+    # Панель
+    [PANEL_TYPE]="тип панели: 3x-ui, marzban, marzneshin, pasarguard, remnawave, s-ui, hiddify или outline"
+    [PANEL_URL]="адрес панели с http:// или https://, например https://panel.example.com:2053; для Outline — полный адрес с секретным путём"
+    [PANEL_BASE_PATH]="путь webBasePath панели 3X-UI (обычно пусто); у S-UI и Hiddify путь уже входит в PANEL_URL"
+    [PANEL_API_TOKEN]="API-токен панели: 3X-UI (scope node-sync), Remnawave, S-UI, Hiddify; для Marzban, Marzneshin, PasarGuard и Outline не нужен"
+    [PANEL_USERNAME]="логин администратора для Marzban, Marzneshin или PasarGuard"
+    [PANEL_PASSWORD]="пароль администратора для Marzban, Marzneshin или PasarGuard"
+    [PANEL_VERIFY_TLS]="true — проверять TLS-сертификат панели; false — не проверять (допустимо только для localhost или с PANEL_ALLOW_INSECURE=1)"
+    [PANEL_CA_BUNDLE]="путь к PEM-файлу с сертификатом панели или её CA; заменяет PANEL_VERIFY_TLS; пусто — стандартные CA"
+    [PANEL_TIMEOUT]="сколько секунд ждать ответ панели, прежде чем считать запрос неудачным, например 15"
+    # Наблюдение и пороги
+    [SERVICES]="службы под наблюдением через запятую, имена юнитов, например x-ui,fail2ban"
+    [DISK_PATH]="каталог, по которому проверяется свободное место (по умолчанию /)"
+    [CPU_WARN]="загрузка CPU в процентах, при которой приходит предупреждение; должен быть меньше CPU_CRIT"
+    [CPU_CRIT]="загрузка CPU в процентах, при которой приходит критический алерт; должен быть больше CPU_WARN"
+    [MEM_WARN]="занятая память в процентах, при которой приходит предупреждение; должен быть меньше MEM_CRIT"
+    [MEM_CRIT]="занятая память в процентах, при которой приходит критический алерт; должен быть больше MEM_WARN"
+    [DISK_WARN]="занятое место на диске в процентах, при котором приходит предупреждение; должен быть меньше DISK_CRIT"
+    [DISK_CRIT]="занятое место на диске в процентах, при котором приходит критический алерт; должен быть больше DISK_WARN"
+    [ALERT_HYSTERESIS]="гистерезис в процентах: алерт снимается, когда метрика опустится ниже порога на это значение, например 5"
+    [ALERT_COOLDOWN]="как часто повторять одно и то же активное уведомление, секунд (не меньше 60)"
+    [EXPIRING_SOON_DAYS]="за сколько дней до окончания подписка считается «скоро истекает»"
+    # Периодичность и действия
+    [CHECK_INTERVAL]="как часто проверять сервер, секунд (не меньше 15)"
+    [ACTION_COOLDOWN]="пауза между одинаковыми действиями, секунд; защищает от случайного спама кнопками"
+    [CONFIRM_TTL]="сколько секунд действует кнопка подтверждения действия (не меньше 10)"
+    [COMMAND_TIMEOUT]="сколько секунд ждать выполнения разрешённой команды диагностики (не меньше 30)"
+    [COMMAND_ALLOWLIST]="команды диагностики через запятую, которые можно запускать через /run; список алиасов — в README"
+    # Обслуживание
+    [LOG_LEVEL]="подробность журнала бота: DEBUG, INFO, WARNING или ERROR"
+    [LANGUAGE]="язык бота и Mini App по умолчанию: ru или en"
 )
 
 is_editable() {
@@ -467,7 +494,29 @@ cmd_show() {
     for key in "${EDITABLE_KEYS[@]}"; do
         show_setting "$key"
     done
-    info "Секреты показаны замаскированными. Изменить: sudo stacksentry-menu set KEY VALUE"
+    info "Секреты показаны замаскированными."
+    info "Что значит ключ: stacksentry-menu explain KEY"
+    info "Изменить: sudo stacksentry-menu set KEY VALUE"
+}
+
+cmd_explain() {
+    local key="${1:-}"
+    if [ -z "$key" ]; then
+        head1 "Что значит каждая настройка"
+        local k
+        for k in "${EDITABLE_KEYS[@]}"; do
+            printf '  %s%s%s\n      %s\n' "$BOLD" "$k" "$RESET" "${KEY_HINT[$k]:-нет описания}"
+        done
+        info "Изменить: sudo stacksentry-menu set KEY VALUE или раздел меню с настройкой"
+        return 0
+    fi
+    is_editable "$key" || die "ключ $key менять нельзя (см. stacksentry-menu keys)"
+    head1 "$key"
+    info "${KEY_HINT[$key]:-нет описания}"
+    if [ -f "$ENV_FILE" ]; then
+        info "Сейчас:"
+        show_setting "$key"
+    fi
 }
 
 cmd_keys() {
@@ -583,7 +632,7 @@ cmd_detect() {
     else
         info "Поддерживаемых API-панелей не найдено — доступен monitor-only."
     fi
-    info "Тип и доступы: пункты 8–12; повторный мастер: sudo bash $PREFIX/install.sh"
+    info "Тип и доступы: раздел «Панель и доступы»; повторный мастер: bash $PREFIX/install.sh"
 }
 
 cmd_status() {
@@ -1004,6 +1053,7 @@ submenu() {
             diag:2) cmd_show ;;
             diag:3) cmd_logs 50 ;;
             diag:4) cmd_detect ;;
+            diag:5) cmd_explain ;;
             tg:1) menu_edit_key TELEGRAM_BOT_TOKEN ;;
             tg:2) menu_edit_key TELEGRAM_ADMIN_IDS ;;
             tg:3) menu_edit_key TELEGRAM_API_URL ;;
@@ -1120,6 +1170,7 @@ ${BOLD}stacksentry-menu${RESET} — панель управления StackSentr
   sudo stacksentry-menu detect              что найдено: ОС, панели, VPN, службы
   stacksentry-menu version                  версия StackSentry и PREFIX
   stacksentry-menu keys                     какие ключи разрешено менять
+  stacksentry-menu explain [KEY]            что значит настройка (все или одна)
   stacksentry-menu check KEY VALUE          проверить значение (без изменений)
   sudo stacksentry-menu set KEY VALUE       изменить настройку и подсказать рестарт
   sudo stacksentry-menu restart             перезапустить бота
@@ -1143,6 +1194,7 @@ ${BOLD}English${RESET}
   sudo stacksentry-menu detect              detected OS, panels, VPN, services
   stacksentry-menu version                  StackSentry version and PREFIX
   stacksentry-menu keys                     keys that may be changed
+  stacksentry-menu explain [KEY]            what a setting means (all or one)
   stacksentry-menu check KEY VALUE          validate a value (no changes)
   sudo stacksentry-menu set KEY VALUE       change a setting, then restart
   sudo stacksentry-menu restart | logs [N]  restart the bot / show the log
@@ -1166,6 +1218,7 @@ case "${1:-}" in
     detect|stack) cmd_detect ;;
     version) cmd_version ;;
     keys) cmd_keys ;;
+    explain|describe) cmd_explain "${2:-}" ;;
     check) cmd_check "${2:-}" "${3:-}" ;;
     set) cmd_set "${2:-}" "${3:-}" ;;
     restart) cmd_restart ;;
