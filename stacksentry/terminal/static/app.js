@@ -285,8 +285,7 @@
   $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));
 
   if (keysToggle && keysEl) {
-    keysToggle.addEventListener("click", () => {
-      const open = keysEl.hidden;
+    const setKeysOpen = (open) => {
       keysEl.hidden = !open;
       keysToggle.setAttribute("aria-expanded", open ? "true" : "false");
       keysToggle.classList.toggle("active", open);
@@ -294,6 +293,17 @@
         fit.fit();
         sendResize();
       }
+    };
+    keysToggle.addEventListener("click", () => {
+      setKeysOpen(keysEl.hidden);
+      // На телефоне после нажатия возвращаем фокус в терминал, чтобы не
+      // закрывалась системная клавиатура для букв и цифр.
+      if (term) term.focus();
+    });
+    // Кнопка клавиш не должна забирать фокус у xterm: иначе на телефоне
+    // пропадает системная клавиатура и остаются только спецклавиши.
+    keysToggle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
     });
     // На телефоне нажатие на кнопку не должно уводить фокус из терминала,
     // иначе пропадает системная клавиатура и печать перестаёт работать.
@@ -320,6 +330,11 @@
         : raw;
       sendTerminal(withMods(seq));
     });
+    // На сенсорных устройствах панель со стрелками и спецсимволами открыта
+    // сразу, чтобы не искать кнопку.
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      setKeysOpen(true);
+    }
   }
   window.addEventListener("resize", () => {
     if (fit && term) {

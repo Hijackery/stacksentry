@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.21.0**. The project is public:
+Current version: **1.21.1**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -790,9 +790,10 @@ What happens:
   with the root session and publishes it at `term.<host>` behind the managed
   Caddy; enable or disable the root session from the VPS terminal with
   `sudo stacksentry-menu terminal-root on|off`;
-- on a phone the web terminal has an on-screen keypad: the `⌨` button opens
-  arrows, Tab, Enter/Backspace, Ctrl/Alt and special characters; Ctrl and Alt
-  also apply to the system keyboard;
+- on a phone the web terminal has an on-screen keypad: the `⌨ Клавиши` button
+  opens arrows, Tab, Enter/Backspace, Ctrl/Alt and special characters (on touch
+  devices the panel is open by default); Ctrl and Alt also apply to the system
+  keyboard;
 - the “Terminal” tab inside the Mini App appears when `WEBAPP_TERMINAL_ORIGIN`
   is set. With automatic HTTPS the installer publishes the terminal at
   `term.<host>` and writes the address; for a custom domain use

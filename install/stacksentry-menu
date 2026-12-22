@@ -820,7 +820,7 @@ cmd_terminal() {
     head1 "Терминал в Mini App"
     if [ ! -f "$term_env" ]; then
         warn "Веб-терминал не установлен."
-        info "Установить: sudo bash $PREFIX/install.sh --terminal-auto"
+        info "Установить: bash $PREFIX/install.sh --terminal-auto"
         return 0
     fi
     local allow public origin state
@@ -845,7 +845,7 @@ cmd_terminal() {
     [ -f "$unit" ] || warn "Юнит stacksentry-terminal.service не найден"
     if [ -z "${origin:-}" ]; then
         info "Вкладки терминала в Mini App ещё нет."
-        info "Включить: sudo bash $PREFIX/install.sh --update --yes"
+        info "Включить: bash $PREFIX/install.sh --update --yes"
     fi
 }
 

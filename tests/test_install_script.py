@@ -930,7 +930,8 @@ def test_terminal_tab_is_always_visible_in_mini_app() -> None:
         encoding="utf-8"
     )
     assert 'state.tabs = [...BASE_TABS, ["terminal", "Терминал"]];' in app_js
-    assert "sudo stacksentry-menu terminal" in app_js
+    assert "<code>stacksentry-menu terminal</code>" in app_js
+    assert "sudo stacksentry-menu terminal" not in app_js
 
 
 def test_webapp_has_separate_user_and_state() -> None:

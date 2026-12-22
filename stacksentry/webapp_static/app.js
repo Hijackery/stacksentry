@@ -2659,10 +2659,10 @@
         terminalView.innerHTML = emptyState(
           t("Терминал не настроен", "Terminal is not configured"),
           t(
-            "Установите терминал отдельной командой и перезапустите Mini App.",
-            "Install the terminal with the command below and restart the Mini App.",
+            "На сервере от root выполните команду ниже и перезапустите Mini App.",
+            "On the server as root, run the command below and restart the Mini App.",
           ),
-          '<p class="hint"><code>sudo stacksentry-menu terminal</code></p>',
+          '<p class="hint"><code>stacksentry-menu terminal</code></p>',
         );
       }
       return;
