@@ -142,6 +142,33 @@ code { color: var(--accent); word-break: break-all; }
   background: var(--accent); border-color: var(--accent); color: #04202d; font-weight: 650;
 }
 .key-wide { flex: 1 0 110px; }
+.toast {
+  position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+  z-index: 6; padding: 8px 14px; border: 1px solid var(--border);
+  border-radius: 10px; background: #1d2a38; color: var(--text);
+  font-size: 13px; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+.clip {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  background: var(--panel-2); border-top: 1px solid var(--border);
+  box-shadow: 0 -12px 30px rgba(0, 0, 0, .35);
+}
+.clip-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 8px; font-size: 13px;
+}
+.clip-text {
+  width: 100%; min-height: 96px; padding: 10px 12px;
+  color: var(--text); background: #0a1017; border: 1px solid var(--border);
+  border-radius: 10px; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical; outline: none;
+}
+.clip-text:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(76, 194, 255, .15); }
+.clip-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.clip-actions { display: flex; gap: 8px; margin-top: 10px; }
+.clip-actions .primary { margin-top: 0; flex: 1; width: auto; }
+.clip-actions .ghost { flex: 0 0 auto; }
 .terminal {
   flex: 1;
   min-height: 0;

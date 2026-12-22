@@ -15,6 +15,18 @@
   const connEl = $("conn");
   const keysToggle = $("keyboard-toggle");
   const keysEl = $("virtual-keys");
+  const copyBtn = $("copy-btn");
+  const pasteBtn = $("paste-btn");
+  const toastEl = $("term-toast");
+  const clipEl = $("clip");
+  const clipTitle = $("clip-title");
+  const clipText = $("clip-text");
+  const clipHint = $("clip-hint");
+  const clipCopyBtn = $("clip-copy");
+  const clipSendBtn = $("clip-send");
+  const clipCloseBtn = $("clip-close");
+  let toastTimer = 0;
+  let clipMode = "";
 
   // initData приходит из Telegram (hash) или от родительского Mini App через
   // postMessage. В URL его не оставляем — это одноразовый админ-креденшел.
@@ -146,6 +158,145 @@
     socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
   }
 
+  // Буфер обмена. В Telegram WebView и iframe системный clipboard API часто
+  // закрыт, поэтому при отказе открываем своё поле: текст можно скопировать
+  // долгим нажатием или вставить долгим нажатием в поле.
+  function toast(text) {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 1800);
+  }
+
+  function terminalScreenText() {
+    if (!term || !term.buffer || !term.buffer.active) return "";
+    const buffer = term.buffer.active;
+    const rows = [];
+    for (let row = buffer.baseY; row < buffer.baseY + term.rows; row += 1) {
+      const line = buffer.getLine(row);
+      if (line) rows.push(line.translateToString(true));
+    }
+    return rows.join("\n").replace(/\s+$/, "");
+  }
+
+  function terminalSelection() {
+    if (!term) return "";
+    try {
+      if (term.hasSelection && term.hasSelection()) return term.getSelection();
+    } catch (_) {
+      /* нет доступа к выделению */
+    }
+    return "";
+  }
+
+  function legacyCopy(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (_) {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+
+  function openClip(mode, text, hint) {
+    if (!clipEl) return;
+    clipMode = mode;
+    clipEl.hidden = false;
+    clipText.value = text || "";
+    clipText.readOnly = mode === "copy";
+    clipTitle.textContent = mode === "copy" ? "Копирование текста" : "Вставка текста";
+    clipHint.textContent = hint || "";
+    clipCopyBtn.hidden = mode !== "copy";
+    clipSendBtn.hidden = mode !== "paste";
+    clipText.focus();
+    if (mode === "copy") clipText.select();
+  }
+
+  function closeClip() {
+    if (!clipEl) return;
+    clipEl.hidden = true;
+    clipText.value = "";
+    clipHint.textContent = "";
+    clipMode = "";
+    if (term && !wrap.hidden) term.focus();
+  }
+
+  async function copyTerminal() {
+    const selected = terminalSelection();
+    const text = selected || terminalScreenText();
+    if (!text) {
+      toast("В терминале пока нет текста");
+      return;
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(selected ? "Скопировано" : "Скопирован экран");
+        return;
+      } catch (_) {
+        /* ниже резервный способ */
+      }
+    }
+    if (legacyCopy(text)) {
+      toast(selected ? "Скопировано" : "Скопирован экран");
+      return;
+    }
+    openClip(
+      "copy",
+      text,
+      "Браузер не дал доступ к буферу. Нажмите и удерживайте текст, выберите «Копировать».",
+    );
+  }
+
+  function pasteIntoTerminal(text) {
+    if (typeof text !== "string" || !text) return;
+    if (clipMode === "paste") closeClip();
+    if (term && typeof term.paste === "function") {
+      term.paste(text);
+    } else {
+      sendTerminal(text);
+    }
+    if (term) term.focus();
+    toast("Вставлено");
+  }
+
+  async function pasteTerminal() {
+    if (
+      navigator.clipboard &&
+      typeof navigator.clipboard.readText === "function" &&
+      window.isSecureContext
+    ) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          pasteIntoTerminal(text);
+          return;
+        }
+      } catch (_) {
+        /* нет доступа — откроем поле вставки */
+      }
+    }
+    openClip(
+      "paste",
+      "",
+      "Нажмите и удерживайте поле, выберите «Вставить», затем «Вставить в терминал».",
+    );
+  }
+
   function startTerminal() {
     wrap.hidden = false;
     try {
@@ -191,6 +342,7 @@
       socket.close();
       socket = null;
     }
+    closeClip();
     wrap.hidden = true;
     login.hidden = false;
     setConnected(false, text || "отключено");
@@ -276,6 +428,58 @@
     if (event.key === "Enter") connect();
   });
   $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));
+  if (copyBtn) copyBtn.addEventListener("click", copyTerminal);
+  if (pasteBtn) pasteBtn.addEventListener("click", pasteTerminal);
+  if (clipEl) {
+    clipCloseBtn.addEventListener("click", closeClip);
+    clipCopyBtn.addEventListener("click", async () => {
+      const text = clipText.value;
+      if (!text) return;
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast("Скопировано");
+          closeClip();
+          return;
+        } catch (_) {
+          /* пробуем старый способ */
+        }
+      }
+      if (legacyCopy(text)) {
+        toast("Скопировано");
+        closeClip();
+      } else {
+        clipHint.textContent =
+          "Не удалось скопировать автоматически. Нажмите и удерживайте текст, выберите «Копировать».";
+        clipText.focus();
+        clipText.select();
+      }
+    });
+    clipSendBtn.addEventListener("click", () => pasteIntoTerminal(clipText.value));
+    clipText.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        pasteIntoTerminal(clipText.value);
+      }
+    });
+  }
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (wrap.hidden) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (!mod || !event.shiftKey) return;
+      const key = String(event.key || "").toLowerCase();
+      if (key === "c") {
+        event.preventDefault();
+        copyTerminal();
+      } else if (key === "v") {
+        event.preventDefault();
+        pasteTerminal();
+      }
+    },
+    true,
+  );
 
   if (keysToggle && keysEl) {
     const setKeysOpen = (open) => {
