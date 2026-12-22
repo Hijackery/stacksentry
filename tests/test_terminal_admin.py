@@ -14,7 +14,6 @@ from stacksentry.terminal.config import TerminalSettings
 from stacksentry.terminal.server import create_app
 
 TOKEN = "123456789:AAterminal-test"
-TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 
 
 def _init_data(user_id: int = 42, token: str = TOKEN, nonce: str = "AAH-admin") -> str:
@@ -39,7 +38,6 @@ def _settings(tmp_path: Path) -> TerminalSettings:
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 "TERMINAL_PUBLIC_ORIGIN=https://term.example.com",
                 f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
             ]
@@ -70,7 +68,7 @@ def test_admin_audit_empty_without_replay_db(tmp_path) -> None:  # type: ignore[
     env = tmp_path / "terminal.env"
     env.write_text(
         f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
-        f"TERMINAL_SECRET={'s' * 40}\nTERMINAL_TOTP_SECRET={TOTP_SECRET}\n",
+        f"TERMINAL_SECRET={'s' * 40}\n",
         encoding="utf-8",
     )
     client = TestClient(create_app(TerminalSettings.load(env)))
@@ -91,14 +89,20 @@ def test_admin_list_terminate_and_audit(tmp_path, monkeypatch) -> None:  # type:
         except Exception:
             return
 
-    from stacksentry.terminal.auth import totp_code
+    sent: list[str] = []
 
+    async def fake_send(_settings, _user_id, code):  # type: ignore[no-untyped-def]
+        sent.append(str(code))
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_login_code", fake_send)
     monkeypatch.setattr("stacksentry.terminal.server._bridge", fake_bridge)
     app = create_app(settings)
     client = TestClient(app)
+    init_data = _init_data()
+    assert client.post("/api/code", json={"initData": init_data}).status_code == 200
     login = client.post(
         "/api/session",
-        json={"initData": _init_data(), "totp": totp_code(settings.totp_secret)},
+        json={"initData": init_data, "code": sent[-1]},
     )
     assert login.status_code == 200
     ticket = login.json()["ticket"]

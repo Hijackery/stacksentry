@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
 from dataclasses import dataclass
@@ -42,12 +41,11 @@ def _read_env(path: Path) -> dict[str, str]:
     for key in (
         "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_ADMIN_IDS",
+        "TELEGRAM_API_URL",
         "TERMINAL_SECRET",
-        "TERMINAL_TOTP_SECRET",
         "TERMINAL_ACCESS_TOKEN",
         "TERMINAL_ACCESS_USER",
         "TERMINAL_REPLAY_DB",
-        "TERMINAL_TOTP_ENROLLED",
         "TERMINAL_ALLOW_ROOT",
         "TERMINAL_HOST",
         "TERMINAL_PORT",
@@ -104,7 +102,6 @@ class TerminalSettings:
     bot_token: str
     admin_ids: tuple[int, ...]
     secret: str
-    totp_secret: str
     access_token: str
     access_user: int
     allow_root: bool
@@ -123,7 +120,7 @@ class TerminalSettings:
     ssh_port: int
     ssh_known_hosts: str
     replay_db: str = ""
-    totp_enrolled_file: str = ""
+    telegram_api_url: str = "https://api.telegram.org"
 
     @classmethod
     def load(cls, path: Path | None = None) -> TerminalSettings:
@@ -147,15 +144,6 @@ class TerminalSettings:
             raise TerminalConfigError(
                 "TERMINAL_SECRET: нужен случайный секрет ≥ 32 символов"
             )
-        totp_secret = (
-            values.get("TERMINAL_TOTP_SECRET", "").strip().upper().replace(" ", "")
-        )
-        if not totp_secret:
-            raise TerminalConfigError("TERMINAL_TOTP_SECRET не задан")
-        try:
-            base64.b32decode(totp_secret + "=" * ((8 - len(totp_secret) % 8) % 8))
-        except Exception as exc:  # noqa: BLE001 — любая ошибка декодирования
-            raise TerminalConfigError("TERMINAL_TOTP_SECRET: неверный base32") from exc
         access_token = values.get("TERMINAL_ACCESS_TOKEN", "").strip()
         if access_token and len(access_token) < 32:
             raise TerminalConfigError("TERMINAL_ACCESS_TOKEN: минимум 32 символа")
@@ -201,11 +189,20 @@ class TerminalSettings:
                         ssh_known_hosts,
                     )
                     ssh_key = ""
+        telegram_api_url = (
+            values.get("TELEGRAM_API_URL", "https://api.telegram.org")
+            .strip()
+            .rstrip("/")
+            or "https://api.telegram.org"
+        )
+        if not telegram_api_url.startswith(("https://", "http://")):
+            raise TerminalConfigError(
+                "TELEGRAM_API_URL: нужен адрес с http:// или https://"
+            )
         return cls(
             bot_token=bot_token,
             admin_ids=admin_ids,
             secret=secret,
-            totp_secret=totp_secret,
             access_token=access_token,
             access_user=access_user,
             allow_root=values.get("TERMINAL_ALLOW_ROOT", "").strip()
@@ -235,5 +232,5 @@ class TerminalSettings:
             ssh_port=_int(values, "TERMINAL_SSH_PORT", 22, 1),
             ssh_known_hosts=ssh_known_hosts,
             replay_db=values.get("TERMINAL_REPLAY_DB", "").strip(),
-            totp_enrolled_file=values.get("TERMINAL_TOTP_ENROLLED", "").strip(),
+            telegram_api_url=telegram_api_url,
         )

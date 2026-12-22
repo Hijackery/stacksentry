@@ -80,42 +80,26 @@
     <div class="card">
       <h1 id="login-title">StackSentry</h1>
       <p class="sub">Терминал сервера. Доступ только для администратора.</p>
-      <p class="sub">Обязательный второй фактор: код TOTP защищает вход, даже
-        если Telegram-аккаунт администратора скомпрометирован.</p>
+      <p class="sub">Подтверждение входа приходит отдельным сообщением в Telegram
+        от бота StackSentry. Код из приложения-аутентификатора не нужен.</p>
 
-      <div id="setup" class="setup" hidden>
-        <p class="sub"><strong>Первый вход:</strong> добавьте терминал в
-          приложение-аутентификатор. Это отдельный секрет от входа в Mini App.</p>
-        <div id="setup-qr" class="setup-qr" aria-label="QR-код для TOTP"></div>
-        <p class="hint">Секрет: <code id="setup-secret"></code></p>
-        <p class="hint">После добавления введите 6-значный код ниже. QR больше
-          не будет показываться.</p>
-      </div>
+      <button id="send-code" class="ghost" type="button">Получить код в Telegram</button>
+      <p id="code-status" class="hint" role="status"></p>
 
-      <label for="totp">Код TOTP терминала</label>
-      <input id="totp" inputmode="numeric" autocomplete="one-time-code"
+      <label for="code">Код из Telegram</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code"
              pattern="[0-9]*" maxlength="6" placeholder="000000" required>
-
-      <div id="token-row">
-        <label for="token">Access token (если открыто не из Telegram)</label>
-        <input id="token" type="password" autocomplete="off"
-               placeholder="токен из terminal.env">
-      </div>
 
       <label id="root-row" class="check" hidden>
         <input id="root" type="checkbox" checked>
         <span>Root-сессия <span class="danger">(sudo -i)</span></span>
       </label>
-      <p id="root-off" class="hint" hidden>
-        Обычный shell без root. На сервере от root выполните:
-        <code>stacksentry-menu terminal-root on</code>.
-      </p>
 
       <button id="connect" class="primary" type="button">Подключиться</button>
       <p id="error" class="error" role="alert"></p>
       <p class="hint">
-        Сессия одноразовая и живёт ограниченное время. Не передавайте код и
-        токен никому; после выхода тикет недействителен.
+        Код из Telegram действует 5 минут и используется один раз. После выхода
+        сессия закрывается, тикет становится недействительным.
       </p>
     </div>
   </section>

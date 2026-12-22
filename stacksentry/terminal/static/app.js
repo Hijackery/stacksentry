@@ -6,17 +6,13 @@
   const wrap = $("terminal-wrap");
   const errorEl = $("error");
   const connectBtn = $("connect");
-  const totpEl = $("totp");
-  const tokenEl = $("token");
+  const sendCodeBtn = $("send-code");
+  const codeStatusEl = $("code-status");
+  const codeEl = $("code");
   const rootEl = $("root");
   const rootRow = $("root-row");
-  const rootOffEl = $("root-off");
-  const tokenRow = $("token-row");
   const modeEl = $("mode");
   const connEl = $("conn");
-  const setupEl = $("setup");
-  const setupQr = $("setup-qr");
-  const setupSecret = $("setup-secret");
   const keysToggle = $("keyboard-toggle");
   const keysEl = $("virtual-keys");
 
@@ -25,7 +21,6 @@
   const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
   let initData = hash.get("tgWebAppData") || "";
   if (initData) {
-    tokenRow.hidden = true;
     history.replaceState(null, "", location.pathname + location.search);
   }
   let parentOrigins = null;
@@ -48,10 +43,6 @@
     if (!event.data || event.data.type !== "stacksentry-init") return;
     if (!originAllowed(event.origin)) return;
     initData = String(event.data.initData || "").slice(0, 8192);
-    if (initData) {
-      tokenRow.hidden = true;
-      loadSetup();
-    }
   }
 
   window.addEventListener("message", (event) => {
@@ -97,24 +88,6 @@
     connEl.classList.toggle("down", !ok);
   }
 
-  async function loadSetup() {
-    if (!initData || !setupEl) return;
-    try {
-      const response = await fetch("/api/setup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData }),
-      });
-      if (!response.ok) return;
-      const data = await response.json();
-      setupQr.innerHTML = String(data.qr_svg || "");
-      setupSecret.textContent = String(data.secret || "");
-      setupEl.hidden = !data.qr_svg;
-    } catch (_) {
-      /* Настройка не критична: обычный вход с уже добавленным кодом работает. */
-    }
-  }
-
   async function loadHealth() {
     try {
       const response = await fetch("/api/health", { cache: "no-store" });
@@ -125,8 +98,6 @@
         : [];
       while (pendingMessages.length) acceptMessage(pendingMessages.shift());
       if (data.root) rootRow.hidden = false;
-      else if (rootOffEl) rootOffEl.hidden = false;
-      if (data.setup) await loadSetup();
     } catch (_) {
       /* health не критичен */
     } finally {
@@ -226,11 +197,34 @@
     connectBtn.disabled = false;
   }
 
+  async function requestCode() {
+    setError("");
+    if (codeStatusEl) codeStatusEl.textContent = "";
+    sendCodeBtn.disabled = true;
+    try {
+      const response = await fetch("/api/code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || "Не удалось отправить код.");
+      }
+      if (codeStatusEl) codeStatusEl.textContent = "Код отправлен в Telegram. Он действует 5 минут.";
+      codeEl.focus();
+    } catch (error) {
+      setError(error.message || "Не удалось отправить код.");
+    } finally {
+      sendCodeBtn.disabled = false;
+    }
+  }
+
   async function connect() {
     setError("");
-    const totp = (totpEl.value || "").replace(/\D/g, "");
-    if (totp.length !== 6) {
-      setError("Введите 6-значный код.");
+    const code = (codeEl.value || "").replace(/\D/g, "");
+    if (code.length !== 6) {
+      setError("Введите 6-значный код из Telegram.");
       return;
     }
     connectBtn.disabled = true;
@@ -240,8 +234,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           initData,
-          token: initData ? "" : tokenEl.value.trim(),
-          totp,
+          code,
           root: !rootRow.hidden && rootEl.checked,
         }),
       });
@@ -250,7 +243,6 @@
         throw new Error(data.detail || "Не удалось войти.");
       }
       rootSession = Boolean(data.root);
-      if (setupEl) setupEl.hidden = true;
       modeEl.textContent = rootSession ? "root" : "shell";
       modeEl.classList.toggle("root", rootSession);
       startTerminal();
@@ -279,7 +271,8 @@
   }
 
   connectBtn.addEventListener("click", connect);
-  totpEl.addEventListener("keydown", (event) => {
+  sendCodeBtn.addEventListener("click", requestCode);
+  codeEl.addEventListener("keydown", (event) => {
     if (event.key === "Enter") connect();
   });
   $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));

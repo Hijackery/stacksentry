@@ -1,4 +1,4 @@
-"""Аутентификация терминала: Telegram initData, TOTP, одноразовые тикеты."""
+"""Аутентификация терминала: Telegram initData, код из Telegram, тикеты."""
 
 from __future__ import annotations
 
@@ -6,23 +6,24 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl
 
-from ..totp import ReplayGuard, totp_code, verify_totp
+from ..totp import ReplayGuard
 
 __all__ = [
     "AuthError",
+    "LoginCodeStore",
     "RateLimiter",
     "ReplayGuard",
     "Ticket",
     "TicketStore",
-    "totp_code",
+    "normalize_code",
     "validate_init_data",
-    "verify_totp",
 ]
 
 
@@ -99,7 +100,79 @@ def validate_init_data(
     return user
 
 
-# ------------------------------------------------------------------- TOTP
+# ------------------------------------------------------- код из Telegram
+
+LOGIN_CODE_TTL = 300
+LOGIN_CODE_ATTEMPTS = 5
+
+
+def normalize_code(value: str) -> str:
+    """Оставляет только цифры: из Telegram часто копируют код с пробелами."""
+    return re.sub(r"\D", "", value or "")
+
+
+class LoginCodeStore:
+    """Одноразовые коды входа, которые бот отправляет в Telegram.
+
+    Хранится только HMAC от кода: утечка памяти процесса не раскрывает коды.
+    Новый код заменяет прежний, успешный вход сжигает код.
+    """
+
+    def __init__(
+        self,
+        secret: str,
+        *,
+        ttl: int = LOGIN_CODE_TTL,
+        max_attempts: int = LOGIN_CODE_ATTEMPTS,
+    ) -> None:
+        self._secret = secret.encode()
+        self.ttl = ttl
+        self.max_attempts = max_attempts
+        self._codes: dict[int, tuple[bytes, float, int]] = {}
+
+    def _digest(self, user_id: int, code: str) -> bytes:
+        return hmac.new(
+            self._secret, f"{user_id}:{code}".encode(), hashlib.sha256
+        ).digest()
+
+    def issue(self, user_id: int, *, now: float | None = None) -> str:
+        moment = time.time() if now is None else now
+        self._prune(moment)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        self._codes[user_id] = (
+            self._digest(user_id, code),
+            moment + self.ttl,
+            self.max_attempts,
+        )
+        return code
+
+    def verify(self, user_id: int, code: str, *, now: float | None = None) -> bool:
+        entry = self._codes.get(user_id)
+        if entry is None:
+            return False
+        moment = time.time() if now is None else now
+        digest, expires_at, attempts = entry
+        if expires_at < moment:
+            self._codes.pop(user_id, None)
+            return False
+        supplied = normalize_code(code)
+        matched = len(supplied) == 6 and hmac.compare_digest(
+            digest, self._digest(user_id, supplied)
+        )
+        if matched:
+            self._codes.pop(user_id, None)
+            return True
+        attempts -= 1
+        if attempts <= 0:
+            self._codes.pop(user_id, None)
+        else:
+            self._codes[user_id] = (digest, expires_at, attempts)
+        return False
+
+    def _prune(self, now: float) -> None:
+        self._codes = {
+            user_id: item for user_id, item in self._codes.items() if item[1] >= now
+        }
 
 
 # ----------------------------------------------------------------- тикеты

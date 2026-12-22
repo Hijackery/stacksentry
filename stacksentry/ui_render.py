@@ -675,8 +675,8 @@ def _render_help_en(is_admin: bool) -> str:
         "🔐 <b>Security</b>",
         "• Commands and buttons work only in the administrator private chat.",
         "• 2FA (TOTP) is optional for Mini App login and dangerous actions.",
-        "• The terminal uses a separate TOTP for every session; it has an "
-        "on-screen keypad ⌨ for phones.",
+        "• The terminal asks for a one-time code in Telegram for every session; "
+        "it has an on-screen keypad ⌨ for phones.",
         "• Confirmation tokens, audit log and secret masking are built in.",
         "",
         "🩺 <b>Troubleshooting</b>",
@@ -827,7 +827,7 @@ def render_help(
         "и опасные действия в боте требуют код; при генерации показываются QR и "
         "секрет. Если выключена — TOTP не запрашивается нигде. Настроить или "
         "посмотреть QR: <code>sudo stacksentry-menu totp</code>.",
-        "• Терминал (если включён) — отдельный TOTP на каждую сессию.",
+        "• Терминал (если включён) — одноразовый код в Telegram на каждую сессию.",
         "• Подтверждение, одноразовый токен, аудит, маскирование секретов.",
         "• Отдельный пользователь, привилегии — через узкий sudoers-список.",
         "",

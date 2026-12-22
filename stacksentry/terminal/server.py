@@ -25,9 +25,8 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
-import segno
+import httpx
 from fastapi import (
     FastAPI,
     HTTPException,
@@ -41,7 +40,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..storage import Storage
-from ..totp import normalize_totp
 from .admin import (
     ADMIN_CLOCK_SKEW,
     ADMIN_MAX_BODY,
@@ -51,12 +49,14 @@ from .admin import (
     admin_signing_string,
 )
 from .auth import (
+    LOGIN_CODE_TTL,
     AuthError,
+    LoginCodeStore,
     RateLimiter,
     ReplayGuard,
     TicketStore,
+    normalize_code,
     validate_init_data,
-    verify_totp,
 )
 from .config import TerminalSettings
 
@@ -76,19 +76,13 @@ class SessionRequest(BaseModel):
 
     init_data: str = Field(default="", alias="initData", max_length=8192)
     token: str = Field(default="", max_length=512)
-    totp: str = Field(default="", max_length=32)
+    code: str = Field(default="", max_length=32)
     root: bool = False
 
 
 class AdminTerminateRequest(BaseModel):
     user_id: int
     actor_id: int
-
-
-class SetupRequest(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    init_data: str = Field(default="", alias="initData", max_length=8192)
 
 
 def _security_headers(
@@ -124,6 +118,29 @@ def _allowed_parent_origins(settings: TerminalSettings) -> list[str]:
         if token.startswith(("http://", "https://")):
             origins.append(token)
     return sorted(set(origins))
+
+
+async def send_login_code(settings: TerminalSettings, user_id: int, code: str) -> None:
+    """Отправляет одноразовый код входа в личный чат администратора."""
+    url = f"{settings.telegram_api_url}/bot{settings.bot_token}/sendMessage"
+    minutes = max(1, LOGIN_CODE_TTL // 60)
+    text = (
+        "🔐 StackSentry: код входа в терминал\n"
+        f"{code}\n\n"
+        f"Код действует {minutes} мин. и используется один раз. "
+        "Если вы не входили в терминал, проверьте сервер и смените пароль Telegram."
+    )
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            url,
+            json={
+                "chat_id": user_id,
+                "text": text,
+                "disable_web_page_preview": True,
+            },
+        )
+    if response.status_code >= 400:
+        raise RuntimeError(f"telegram api status {response.status_code}")
 
 
 def _resize(fd: int, cols: int, rows: int) -> None:
@@ -274,11 +291,12 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     tickets = TicketStore(settings.secret, ttl=settings.session_ttl)
     limiter = RateLimiter(limit=5, window=60.0)
+    code_limiter = RateLimiter(limit=5, window=60.0)
     preauth_limiter = RateLimiter(limit=20, window=60.0)
+    codes = LoginCodeStore(settings.secret)
     replay_store = Storage(Path(settings.replay_db)) if settings.replay_db else None
     claim = replay_store.claim_replay if replay_store is not None else None
     app.state.replay_store = replay_store
-    replay = ReplayGuard(ttl=120.0, claim=claim)
     init_replay = ReplayGuard(ttl=360.0, claim=claim)
 
     @dataclass(slots=True)
@@ -313,28 +331,30 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         except (sqlite3.Error, OSError) as exc:
             logger.warning("Не удалось записать вход терминала в журнал: %s", exc)
 
-    def enrolled_path() -> Path | None:
-        if settings.totp_enrolled_file:
-            return Path(settings.totp_enrolled_file)
-        # Старые установки: отметка рядом с durable replay DB.
-        if settings.replay_db:
-            return Path(settings.replay_db).with_name("totp-enrolled")
-        return None
+    def resolve_user(body: SessionRequest) -> tuple[int, str]:
+        """Проверяет подпись Telegram или access token и права администратора.
 
-    def totp_enrolled() -> bool:
-        path = enrolled_path()
-        return path is not None and path.exists()
-
-    def mark_totp_enrolled() -> None:
-        target = enrolled_path()
-        if target is None:
-            return
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(str(int(time.time())), encoding="utf-8")
-            target.chmod(0o600)
-        except OSError as exc:
-            logger.warning("не удалось сохранить отметку TOTP-настройки: %s", exc)
+        Без initData/token вход открывается по одноразовому коду из Telegram:
+        код уходит первому администратору (TERMINAL_ACCESS_USER), поэтому
+        отдельное окно терминала не требует токена из конфига.
+        """
+        if body.init_data:
+            user = validate_init_data(body.init_data, settings.bot_token)
+            user_id = int(user["id"])
+            name = str(user.get("first_name") or user.get("username") or "")
+        elif body.token:
+            if not settings.access_token or not hmac.compare_digest(
+                body.token, settings.access_token
+            ):
+                raise AuthError("access token неверен")
+            user_id = settings.access_user
+            name = "token"
+        else:
+            user_id = settings.access_user
+            name = "code"
+        if user_id not in settings.admin_ids:
+            raise AuthError("пользователь не администратор")
+        return user_id, name
 
     async def verify_admin(request: Request) -> bytes:
         client = request.client.host if request.client else ""
@@ -469,8 +489,8 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
         if request.method == "POST" and request.url.path in {
+            "/api/code",
             "/api/session",
-            "/api/setup",
         }:
             length = request.headers.get("content-length", "")
             if not length.isdigit() or int(length) > MAX_AUTH_BODY:
@@ -500,44 +520,62 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             "parent_origins": parent_origins,
             "root": settings.allow_root,
             "ssh": bool(settings.ssh_key),
-            "totp": True,
-            "setup": enrolled_path() is not None and not totp_enrolled(),
+            "code": True,
         }
 
-    @app.post("/api/setup")
-    async def setup(request: Request, body: SetupRequest) -> dict[str, Any]:
-        """Одноразовая выдача QR для терминала после проверки Telegram initData."""
+    @app.post("/api/code")
+    async def request_code(request: Request, body: SessionRequest) -> dict[str, Any]:
+        """Присылает одноразовый код входа в Telegram администратора."""
         client = request.client.host if request.client else "unknown"
         if not preauth_limiter.allow(client):
+            record_audit(
+                "denied",
+                user_id=None,
+                ok=False,
+                result="терминал: слишком много попыток",
+            )
             raise HTTPException(status_code=429, detail="слишком много попыток")
         origin = request.headers.get("origin", "")
-        if origin and not _origin_allowed(origin, settings):
+        if settings.public_origin and origin and origin != settings.public_origin:
+            record_audit(
+                "denied", user_id=None, ok=False, result="терминал: чужой Origin"
+            )
             raise HTTPException(status_code=403, detail="чужой Origin")
-        if enrolled_path() is None:
-            raise HTTPException(status_code=404, detail="настройка недоступна")
-        if totp_enrolled():
-            raise HTTPException(status_code=403, detail="TOTP уже настроен")
+        user_id: int | None = None
         try:
-            user = validate_init_data(body.init_data, settings.bot_token, max_age=120)
-            user_id = int(user["id"])
-        except (AuthError, KeyError, TypeError, ValueError) as exc:
+            user_id, _name = resolve_user(body)
+            if not code_limiter.allow(f"{client}:{user_id}"):
+                raise HTTPException(status_code=429, detail="слишком много попыток")
+            code = codes.issue(user_id)
+            try:
+                await send_login_code(settings, user_id, code)
+            except Exception:  # noqa: BLE001 — не логируем URL с токеном бота
+                logger.warning("terminal: не удалось отправить код в Telegram")
+                raise HTTPException(
+                    status_code=502, detail="Не удалось отправить код в Telegram"
+                ) from None
+        except AuthError as exc:
+            record_audit(
+                "denied",
+                user_id=user_id,
+                ok=False,
+                result=f"терминал: {exc}",
+            )
             raise HTTPException(status_code=401, detail=str(exc)) from exc
-        if user_id not in settings.admin_ids:
-            raise HTTPException(status_code=403, detail="не администратор")
-        label = quote("StackSentry:terminal", safe=":")
-        uri = (
-            f"otpauth://totp/{label}?secret={settings.totp_secret}"
-            "&issuer=StackSentry&algorithm=SHA1&digits=6&period=30"
+        record_audit(
+            "code_request",
+            user_id=user_id,
+            ok=True,
+            result="терминал: код отправлен",
         )
-        svg = segno.make(uri, error="m").svg_inline(scale=5, border=2, omitsize=True)
-        return {"secret": settings.totp_secret, "otpauth": uri, "qr_svg": svg}
+        return {"ok": True, "expires_in": LOGIN_CODE_TTL}
 
     @app.post("/api/session")
     async def session(
         request: Request, body: SessionRequest, response: Response
     ) -> dict[str, Any]:
         client = request.client.host if request.client else "unknown"
-        # Лимит до проверки подписи/TOTP: не даём перебирать и жечь HMAC.
+        # Лимит до проверки подписи: не даём перебирать и жечь HMAC.
         if not preauth_limiter.allow(client):
             record_audit(
                 "denied",
@@ -555,28 +593,11 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         user_id: int | None = None
         name = ""
         try:
-            if body.init_data:
-                user = validate_init_data(body.init_data, settings.bot_token)
-                user_id = int(user["id"])
-                name = str(user.get("first_name") or user.get("username") or "")
-            elif body.token:
-                if not settings.access_token or not hmac.compare_digest(
-                    body.token, settings.access_token
-                ):
-                    raise AuthError("access token неверен")
-                user_id = settings.access_user
-                name = "token"
-            else:
-                raise AuthError("нужен initData или access token")
-            if user_id not in settings.admin_ids:
-                raise AuthError("пользователь не администратор")
+            user_id, name = resolve_user(body)
             if not limiter.allow(f"{client}:{user_id}"):
                 raise HTTPException(status_code=429, detail="слишком много попыток")
-            code = normalize_totp(body.totp)
-            if not verify_totp(settings.totp_secret, code):
-                raise AuthError("неверный код TOTP")
-            if not replay.allow(f"{user_id}:{code}"):
-                raise AuthError("этот код TOTP уже использован")
+            if not codes.verify(user_id, normalize_code(body.code)):
+                raise AuthError("неверный или просроченный код из Telegram")
             if body.root and not settings.allow_root:
                 raise AuthError("root-терминал выключен")
             if body.init_data:
@@ -586,7 +607,6 @@ def create_app(settings: TerminalSettings) -> FastAPI:
                         "initData уже использован — откройте Mini App заново"
                     )
             ticket = tickets.issue(user_id, root=body.root and settings.allow_root)
-            mark_totp_enrolled()
         except AuthError as exc:
             record_audit(
                 "denied",
