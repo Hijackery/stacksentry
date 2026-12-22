@@ -21,9 +21,28 @@
       <button id="keyboard-toggle" class="ghost key-toggle" type="button"
               aria-controls="virtual-keys" aria-expanded="false"
               title="Экранные клавиши: стрелки и спецсимволы">⌨ Клавиши</button>
+      <button id="copy-btn" class="ghost key-toggle" type="button"
+              title="Скопировать выделенный текст или экран терминала">Копировать</button>
+      <button id="paste-btn" class="ghost key-toggle" type="button"
+              title="Вставить текст в терминал">Вставить</button>
       <button id="disconnect" class="ghost" type="button">Выйти</button>
     </header>
     <div id="terminal" class="terminal" aria-label="Терминал сервера"></div>
+    <div id="term-toast" class="toast" role="status" hidden></div>
+    <div id="clip" class="clip" role="dialog" aria-label="Буфер обмена" hidden>
+      <div class="clip-bar">
+        <strong id="clip-title">Буфер обмена</strong>
+        <button id="clip-close" class="ghost" type="button">Закрыть</button>
+      </div>
+      <textarea id="clip-text" class="clip-text" rows="4" spellcheck="false"
+                autocomplete="off" autocapitalize="off"
+                aria-label="Текст для буфера обмена"></textarea>
+      <p id="clip-hint" class="clip-hint"></p>
+      <div class="clip-actions">
+        <button id="clip-copy" class="ghost" type="button">Копировать</button>
+        <button id="clip-send" class="primary" type="button">Вставить в терминал</button>
+      </div>
+    </div>
     <div id="virtual-keys" class="keys" hidden aria-label="Экранная клавиатура терминала">
       <button class="key" type="button" data-key="esc">Esc</button>
       <button class="key" type="button" data-key="tab">Tab</button>

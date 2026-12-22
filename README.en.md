@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.23.0**. The project is public:
+Current version: **1.23.1**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -874,6 +874,11 @@ What happens:
   opens arrows, Tab, Enter/Backspace, Ctrl/Alt and special characters (on touch
   devices the panel is open by default); Ctrl and Alt also apply to the system
   keyboard;
+- the web terminal has “Copy” and “Paste” buttons: they copy the selected text
+  or the whole visible screen and paste text into the shell (on a desktop,
+  Ctrl+Shift+C and Ctrl+Shift+V also work). If the browser or Telegram WebView
+  blocks the system clipboard, a text field opens: long-press to copy or paste
+  into the field, then press “Paste into terminal”;
 - the “Terminal” tab inside the Mini App appears when `WEBAPP_TERMINAL_ORIGIN`
   is set. With automatic HTTPS the installer publishes the terminal at
   `term.<host>` and writes the address; for a custom domain use

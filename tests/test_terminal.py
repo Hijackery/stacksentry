@@ -521,6 +521,35 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert "setKeysOpen(true)" in js
 
 
+def test_terminal_has_clipboard_controls() -> None:
+    """В терминале можно копировать и вставлять текст без системного буфера."""
+    static = (
+        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
+    )
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    assert 'id="copy-btn"' in html
+    assert 'id="paste-btn"' in html
+    assert 'id="clip"' in html
+    assert 'id="clip-text"' in html
+    assert 'id="clip-copy"' in html
+    assert 'id="clip-send"' in html
+    assert "navigator.clipboard.writeText" in js
+    assert "navigator.clipboard.readText" in js
+    assert 'document.execCommand("copy")' in js
+    assert "term.getSelection()" in js
+    assert "terminalScreenText" in js
+    assert "term.paste(text)" in js
+    assert "function legacyCopy(" in js
+    assert "function pasteIntoTerminal(" in js
+    assert "function openClip(" in js
+    assert ".clip {" in css
+    assert ".toast {" in css
+    # Резервный буфер не вставляет HTML: только textContent и value.
+    assert "clipText.innerHTML" not in js
+
+
 def test_terminal_pty_has_job_control() -> None:
     """PTY должен стать управляющим терминалом, иначе bash теряет job control."""
     import asyncio
