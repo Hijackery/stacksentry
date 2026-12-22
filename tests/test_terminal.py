@@ -454,3 +454,59 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert "function sendTerminal(" in js
     assert ".keys {" in css
     assert ".key-mod.active" in css
+    # Кнопка подписана, а не только значок; на сенсорных панель открыта сразу.
+    assert "Клавиши</button>" in html
+    assert 'keysToggle.addEventListener("pointerdown"' in js
+    assert 'matchMedia("(pointer: coarse)")' in js
+    assert "setKeysOpen(true)" in js
+
+
+def test_terminal_hint_has_no_sudo() -> None:
+    """Подсказка в Mini App не показывает sudo: команда и так из-под root."""
+    static = (
+        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
+    )
+    html = (static / "index.html").read_text(encoding="utf-8")
+    assert "stacksentry-menu terminal-root on" in html
+    assert "sudo bash install.sh" not in html
+
+
+def test_terminal_pty_has_job_control() -> None:
+    """PTY должен стать управляющим терминалом, иначе bash теряет job control."""
+    import asyncio
+    import os
+    import pty
+
+    from stacksentry.terminal.server import _attach_controlling_tty
+
+    async def run() -> str:
+        master, slave = pty.openpty()
+        process = await asyncio.create_subprocess_exec(
+            "/bin/bash",
+            "--norc",
+            "-i",
+            "-c",
+            "echo flags=$-",
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+            preexec_fn=_attach_controlling_tty,
+        )
+        os.close(slave)
+        data = b""
+        try:
+            while b"flags=" not in data:
+                data += await asyncio.wait_for(
+                    asyncio.to_thread(os.read, master, 4096), 5
+                )
+        finally:
+            process.kill()
+            await process.wait()
+            os.close(master)
+        return data.decode(errors="replace")
+
+    output = asyncio.run(run())
+    assert "flags=" in output
+    assert "m" in output.split("flags=", 1)[1].split()[0]
+    assert "no job control" not in output

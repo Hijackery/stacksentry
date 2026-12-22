@@ -173,6 +173,16 @@ def terminal_command(settings: TerminalSettings, *, root: bool) -> list[str]:
     ]
 
 
+def _attach_controlling_tty() -> None:
+    """Сделать slave-терминал управляющим для новой сессии.
+
+    Без TIOCSCTTY оболочка получает «cannot set terminal process group» и
+    «no job control in this shell»: тогда не работают Ctrl+C, задания и
+    интерактивные программы.
+    """
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> None:
     master, slave = pty.openpty()
     command = terminal_command(settings, root=root)
@@ -197,6 +207,7 @@ async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> N
         stderr=slave,
         env=env,
         start_new_session=True,
+        preexec_fn=_attach_controlling_tty,
     )
     os.close(slave)
     loop = asyncio.get_running_loop()

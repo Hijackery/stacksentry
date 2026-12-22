@@ -124,7 +124,7 @@ code { color: var(--accent); word-break: break-all; }
 .badge.root { background: rgba(255, 107, 107, .15); color: var(--danger); }
 .conn { margin-left: auto; color: var(--ok); }
 .conn.down { color: var(--danger); }
-.key-toggle { min-width: 44px; padding: 0 8px; font-size: 17px; line-height: 1; }
+.key-toggle { min-width: 44px; padding: 0 10px; font-size: 13px; line-height: 1; white-space: nowrap; }
 .key-toggle.active { border-color: var(--accent); color: var(--accent); }
 .keys {
   display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start;

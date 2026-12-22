@@ -20,7 +20,7 @@
       <span id="conn" class="conn">подключено</span>
       <button id="keyboard-toggle" class="ghost key-toggle" type="button"
               aria-controls="virtual-keys" aria-expanded="false"
-              title="Экранные клавиши">⌨</button>
+              title="Экранные клавиши: стрелки и спецсимволы">⌨ Клавиши</button>
       <button id="disconnect" class="ghost" type="button">Выйти</button>
     </header>
     <div id="terminal" class="terminal" aria-label="Терминал сервера"></div>
@@ -107,7 +107,8 @@
         <span>Root-сессия <span class="danger">(sudo -i)</span></span>
       </label>
       <p id="root-off" class="hint" hidden>
-        Обычный shell без root. Включить: <code>sudo bash install.sh --root-terminal</code>.
+        Обычный shell без root. На сервере от root выполните:
+        <code>stacksentry-menu terminal-root on</code>.
       </p>
 
       <button id="connect" class="primary" type="button">Подключиться</button>
