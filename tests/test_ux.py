@@ -426,6 +426,28 @@ def test_help_is_a_full_presentational_manual() -> None:
     ):
         assert marker in text, marker
     assert 2000 < len(text) < 4000
+    # Настройки объяснены простыми словами и подсказывают, где смотреть описание.
+    for marker in (
+        "explain KEY",
+        "check KEY VALUE",
+        "set KEY VALUE",
+        "что значит ключ",
+    ):
+        assert marker in text, marker
+
+
+def test_help_en_explains_settings_sections() -> None:
+    """Английская справка тоже объясняет настройки и команды меню."""
+    from stacksentry.i18n import get_language, set_language
+
+    previous = get_language()
+    set_language("en")
+    try:
+        text = ui.render_help(True)
+    finally:
+        set_language(previous)
+    for marker in ("Settings", "stacksentry-menu explain KEY", "Thresholds and alerts"):
+        assert marker in text, marker
 
 
 def test_apt_status_header_is_parsed() -> None:

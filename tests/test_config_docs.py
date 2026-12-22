@@ -16,6 +16,7 @@ from stacksentry.settings import BASE_DIR, ConfigError, load_settings
 ENV_EXAMPLE = BASE_DIR / ".env.example"
 SETTINGS_PY = BASE_DIR / "stacksentry" / "settings.py"
 README = BASE_DIR / "README.md"
+README_EN = BASE_DIR / "README.en.md"
 XUI_CTL = BASE_DIR / "install" / "stacksentry-ctl"
 
 
@@ -52,6 +53,33 @@ def test_readme_documents_every_env_example_key() -> None:
     )
     missing = sorted(_example_keys() - documented)
     assert not missing, f"ключи не описаны в README: {missing}"
+
+
+def test_readme_en_documents_every_env_example_key() -> None:
+    """Английский README не должен отставать от списка ключей."""
+    documented = set(
+        re.findall(
+            r"^\|\s*`([A-Z][A-Z0-9_]*)`",
+            README_EN.read_text(encoding="utf-8"),
+            re.M,
+        )
+    )
+    missing = sorted(_example_keys() - documented)
+    assert not missing, f"keys are not described in README.en.md: {missing}"
+
+
+def test_every_env_example_key_has_a_comment() -> None:
+    """У каждой настройки в примере есть объяснение простыми словами."""
+    lines = ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+    missing: list[str] = []
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        previous = lines[index - 1].strip() if index else ""
+        if not previous.startswith("#"):
+            missing.append(stripped.split("=", 1)[0])
+    assert not missing, f"keys without a comment in .env.example: {missing}"
 
 
 def test_version_is_synced_with_readme_and_changelog() -> None:

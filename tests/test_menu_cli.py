@@ -249,6 +249,51 @@ def test_menu_checks_new_alert_routing_values() -> None:
         assert result.returncode != 0, key
 
 
+def test_every_editable_key_has_a_plain_description() -> None:
+    """Перед вводом значения меню обязано объяснить, что значит ключ."""
+    text = MENU.read_text(encoding="utf-8")
+    hints = {
+        line.strip().split("]", 1)[0][1:]
+        for line in text.splitlines()
+        if line.lstrip().startswith("[") and ']="' in line
+    }
+    editable = _run("keys").stdout.split()
+    missing = sorted(set(editable) - hints)
+    assert not missing, f"у ключей нет описания в KEY_HINT: {missing}"
+
+
+def test_explain_prints_description_and_current_value(tmp_path: Path) -> None:
+    """`explain KEY` — понятное описание настройки и её текущее значение."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("PANEL_TIMEOUT=15\n", encoding="utf-8")
+    result = _run("explain", "PANEL_TIMEOUT", env_file=env_file)
+    assert result.returncode == 0, result.stderr
+    assert "PANEL_TIMEOUT" in result.stdout
+    assert "секунд" in result.stdout.lower()
+    assert "15" in result.stdout
+    assert "PANEL_TIMEOUT=15" not in result.stdout or "15" in result.stdout
+
+    all_result = _run("explain", env_file=env_file)
+    assert all_result.returncode == 0, all_result.stderr
+    assert "CPU_WARN" in all_result.stdout
+    assert "ALERT_QUIET_START" in all_result.stdout
+
+    denied = _run("explain", "SECRET_OVERRIDE", env_file=env_file)
+    assert denied.returncode != 0
+    assert "менять нельзя" in denied.stderr
+
+
+def test_explain_masks_secret_value(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "TELEGRAM_BOT_TOKEN=123456789:AAsupersecretvalue\n", encoding="utf-8"
+    )
+    result = _run("explain", "TELEGRAM_BOT_TOKEN", env_file=env_file)
+    assert result.returncode == 0, result.stderr
+    assert "AAsupersecretvalue" not in result.stdout
+    assert "@BotFather" in result.stdout
+
+
 def test_menu_version_reads_package_version(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("PANEL_TYPE=s-ui\n", encoding="utf-8")
