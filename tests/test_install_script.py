@@ -843,7 +843,7 @@ def test_installer_supports_2fa() -> None:
     assert "Статус Mini App" in menu
     # После обновления существующей установки недостающие компоненты спрашиваем.
     assert "Установить Mini App (панель в Telegram)?" in text
-    assert "Установить веб-терминал (TOTP + root)?" in text
+    assert "Установить веб-терминал (код в Telegram + root)?" in text
 
 
 def test_installer_can_enable_https_without_a_domain() -> None:
@@ -886,7 +886,8 @@ def test_flags_apply_to_complete_env_and_terminal_secrets_preserved() -> None:
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert "Флаги и обязательная проверка 2FA работают и на уже готовом .env" in text
     assert "--no-root-terminal" in text
-    assert "_old_totp" in text
+    assert "TELEGRAM_API_URL=$TERM_API_URL" in text
+    assert "TERMINAL_TOTP_SECRET" not in text
     assert "_old_root" not in text
     assert "TERMINAL_ALLOW_ROOT=1" in text
     assert "TERMINAL_SHELL_USER" in text

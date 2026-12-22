@@ -1,4 +1,4 @@
-"""Безопасность терминала: initData, TOTP, тикеты, конфиг."""
+"""Безопасность терминала: initData, код из Telegram, тикеты, конфиг."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hmac
 import json
 import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 import pytest
@@ -16,16 +17,15 @@ from stacksentry.storage import Storage
 from stacksentry.terminal import config
 from stacksentry.terminal.auth import (
     AuthError,
+    LoginCodeStore,
     TicketStore,
-    totp_code,
+    normalize_code,
     validate_init_data,
-    verify_totp,
 )
 from stacksentry.terminal.config import TerminalConfigError, TerminalSettings
 from stacksentry.terminal.server import create_app, terminal_command
 
 TOKEN = "123456789:AAterminal-test"
-TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 
 
 def _init_data(user_id: int = 42, *, auth_date: int | None = None) -> str:
@@ -50,25 +50,58 @@ def test_unreadable_env_path_does_not_crash_startup(monkeypatch) -> None:  # typ
     assert isinstance(config._read_env(Path("/etc/stacksentry/terminal.env")), dict)
 
 
-def _settings(tmp_path) -> TerminalSettings:  # type: ignore[no-untyped-def]
+def _settings(tmp_path, *, access_token: str = "") -> TerminalSettings:  # type: ignore[no-untyped-def]
     env = tmp_path / "terminal.env"
-    env.write_text(
-        "\n".join(
-            [
-                f"TELEGRAM_BOT_TOKEN={TOKEN}",
-                "TELEGRAM_ADMIN_IDS=42",
-                "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
-                "TERMINAL_ALLOW_ROOT=1",
-                "TERMINAL_PORT=8788",
-                "TERMINAL_PUBLIC_ORIGIN=https://term.example.com",
-                f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
-                f"TERMINAL_TOTP_ENROLLED={tmp_path / 'totp-enrolled'}",
-            ]
-        ),
-        encoding="utf-8",
-    )
+    lines = [
+        f"TELEGRAM_BOT_TOKEN={TOKEN}",
+        "TELEGRAM_ADMIN_IDS=42",
+        "TERMINAL_SECRET=" + "s" * 40,
+        "TERMINAL_ALLOW_ROOT=1",
+        "TERMINAL_PORT=8788",
+        "TERMINAL_PUBLIC_ORIGIN=https://term.example.com",
+        f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
+    ]
+    if access_token:
+        lines.append(f"TERMINAL_ACCESS_TOKEN={access_token}")
+        lines.append("TERMINAL_ACCESS_USER=42")
+    env.write_text("\n".join(lines), encoding="utf-8")
     return TerminalSettings.load(env)
+
+
+def _capture_codes(monkeypatch) -> list[tuple[int, str]]:  # type: ignore[no-untyped-def]
+    sent: list[tuple[int, str]] = []
+
+    async def fake_send(_settings, user_id, code):  # type: ignore[no-untyped-def]
+        sent.append((int(user_id), str(code)))
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_login_code", fake_send)
+    return sent
+
+
+def _login(
+    client: TestClient,
+    monkeypatch: Any,
+    *,
+    init_data: str | None = None,
+    root: bool = False,
+    token: str = "",
+) -> Any:
+    sent = _capture_codes(monkeypatch)
+    payload = {"initData": _init_data() if init_data is None else init_data}
+    if token:
+        payload["token"] = token
+    requested = client.post("/api/code", json=payload)
+    if requested.status_code != 200:
+        return requested
+    code = sent[-1][1]
+    return client.post(
+        "/api/session",
+        json={
+            **payload,
+            "code": code,
+            "root": root,
+        },
+    )
 
 
 def test_init_data_valid_and_tampered() -> None:
@@ -83,10 +116,24 @@ def test_init_data_expired() -> None:
         validate_init_data(_init_data(auth_date=int(time.time()) - 3600), TOKEN)
 
 
-def test_totp_rfc_vector() -> None:
-    # RFC 6238, SHA-1, 6 цифр, T=59.
-    assert totp_code(TOTP_SECRET, at=59) == "287082"
-    assert verify_totp(TOTP_SECRET, "287082", at=59)
+def test_login_code_store_one_time_and_attempts() -> None:
+    store = LoginCodeStore("x" * 40, ttl=300, max_attempts=3)
+    code = store.issue(42)
+    assert len(code) == 6 and code.isdigit()
+    assert not store.verify(42, "000000" if code != "000000" else "111111")
+    assert store.verify(42, f"{code[:3]} {code[3:]}")
+    assert not store.verify(42, code)
+    assert normalize_code(f" {code[:3]}-{code[3:]} ") == code
+
+
+def test_login_code_store_expires_and_replaces() -> None:
+    store = LoginCodeStore("x" * 40, ttl=10, max_attempts=5)
+    first = store.issue(42, now=100.0)
+    second = store.issue(42, now=101.0)
+    assert not store.verify(42, first, now=102.0)
+    assert store.verify(42, second, now=102.0)
+    third = store.issue(42, now=103.0)
+    assert not store.verify(42, third, now=120.0)
 
 
 def test_ticket_is_one_time() -> None:
@@ -109,32 +156,70 @@ def test_ticket_expires() -> None:
 def test_config_rejects_weak_secret(tmp_path) -> None:  # type: ignore[no-untyped-def]
     env = tmp_path / "terminal.env"
     env.write_text(
-        f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
-        f"TERMINAL_SECRET=short\nTERMINAL_TOTP_SECRET={TOTP_SECRET}\n",
+        f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\nTERMINAL_SECRET=short\n",
         encoding="utf-8",
     )
     with pytest.raises(TerminalConfigError, match="TERMINAL_SECRET"):
         TerminalSettings.load(env)
 
 
+def test_config_does_not_require_totp_secret(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    assert settings.telegram_api_url == "https://api.telegram.org"
+
+    env = tmp_path / "custom.env"
+    env.write_text(
+        f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
+        "TERMINAL_SECRET=" + "s" * 40 + "\n"
+        "TELEGRAM_API_URL=https://tg.example.org/\n",
+        encoding="utf-8",
+    )
+    assert TerminalSettings.load(env).telegram_api_url == "https://tg.example.org"
+
+
 def test_http_session_requires_valid_auth(tmp_path) -> None:  # type: ignore[no-untyped-def]
     app = create_app(_settings(tmp_path))
     client = TestClient(app)
     assert client.get("/api/health").status_code == 200
-    response = client.post("/api/session", json={"totp": "000000"})
+    response = client.post("/api/session", json={"code": "000000"})
     assert response.status_code == 401
     assert "X-Content-Type-Options" in response.headers
+    no_code = client.post("/api/session", json={"initData": _init_data()})
+    assert no_code.status_code == 401
 
 
-def test_session_accepts_valid_totp(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_code_request_requires_admin(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    sent = _capture_codes(monkeypatch)
+    client = TestClient(create_app(_settings(tmp_path)))
+    # Без подписи Telegram код уходит первому администратору.
+    assert client.post("/api/code", json={}).status_code == 200
+    assert sent[-1][0] == 42
+    assert (
+        client.post("/api/code", json={"initData": _init_data(user_id=99)}).status_code
+        == 401
+    )
+
+
+def test_session_accepts_code_from_telegram_and_code_is_one_time(  # type: ignore[no-untyped-def]
+    tmp_path, monkeypatch
+) -> None:
     settings = _settings(tmp_path)
     app = create_app(settings)
     client = TestClient(app)
+    sent = _capture_codes(monkeypatch)
+    requested = client.post("/api/code", json={"initData": _init_data()})
+    assert requested.status_code == 200, requested.text
+    body = requested.json()
+    assert body["expires_in"] == 300
+    assert sent[0][0] == 42
+    code = sent[0][1]
+    assert code not in requested.text
+
     response = client.post(
         "/api/session",
         json={
             "initData": _init_data(),
-            "totp": totp_code(settings.totp_secret),
+            "code": f"{code[:3]} {code[3:]}",
             "root": False,
         },
     )
@@ -142,6 +227,40 @@ def test_session_accepts_valid_totp(tmp_path) -> None:  # type: ignore[no-untype
     body = response.json()
     assert body["ticket"]
     assert body["user"]["id"] == 42
+
+    replay = client.post(
+        "/api/session",
+        json={"initData": _init_data(), "code": code, "root": False},
+    )
+    assert replay.status_code == 401
+
+
+def test_code_send_failure_is_safe(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    async def broken(_settings, _user_id, _code):  # type: ignore[no-untyped-def]
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_login_code", broken)
+    client = TestClient(create_app(_settings(tmp_path)))
+    response = client.post("/api/code", json={"initData": _init_data()})
+    assert response.status_code == 502
+    assert "network down" not in response.text
+    assert TOKEN not in response.text
+
+
+def test_standalone_window_logs_in_with_code_without_token(  # type: ignore[no-untyped-def]
+    tmp_path, monkeypatch
+) -> None:
+    settings = _settings(tmp_path)
+    sent = _capture_codes(monkeypatch)
+    client = TestClient(create_app(settings))
+    requested = client.post("/api/code", json={})
+    assert requested.status_code == 200, requested.text
+    assert sent[-1][0] == 42
+    response = client.post("/api/session", json={"code": sent[-1][1], "root": True})
+    assert response.status_code == 200, response.text
+    assert response.json()["root"] is True
+    assert response.json()["user"] == {"id": 42, "name": "code"}
+    assert client.post("/api/code", json={"token": "wrong"}).status_code == 401
 
 
 def test_terminal_ws_uses_http_only_ticket_cookie(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -152,14 +271,7 @@ def test_terminal_ws_uses_http_only_ticket_cookie(tmp_path, monkeypatch) -> None
 
     monkeypatch.setattr("stacksentry.terminal.server._bridge", fake_bridge)
     client = TestClient(create_app(settings))
-    response = client.post(
-        "/api/session",
-        json={
-            "initData": _init_data(),
-            "totp": totp_code(settings.totp_secret),
-            "root": False,
-        },
-    )
+    response = _login(client, monkeypatch)
     assert response.status_code == 200, response.text
     cookie = response.headers.get("set-cookie", "").lower()
     assert "stacksentry_terminal=" in cookie
@@ -185,37 +297,12 @@ def test_terminal_ws_uses_http_only_ticket_cookie(tmp_path, monkeypatch) -> None
     assert "terminal_close" in actions
 
 
-def test_root_requires_flag(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_root_requires_flag(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     settings = _settings(tmp_path)
-    app = create_app(settings)
-    client = TestClient(app)
-    response = client.post(
-        "/api/session",
-        json={
-            "initData": _init_data(),
-            "totp": totp_code(settings.totp_secret),
-            "root": True,
-        },
-    )
+    client = TestClient(create_app(settings))
+    response = _login(client, monkeypatch, root=True)
     assert response.status_code == 200
     assert response.json()["root"] is True
-
-
-def test_totp_replay_normalizes_separators(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    from stacksentry.totp import normalize_totp
-
-    settings = _settings(tmp_path)
-    code = totp_code(settings.totp_secret)
-    assert normalize_totp(f"{code[:3]} {code[3:]}") == code
-    client = TestClient(create_app(settings))
-    first = client.post(
-        "/api/session",
-        json={"initData": _init_data(), "totp": f"{code[:3]} {code[3:]}"},
-    )
-    assert first.status_code == 200, first.text
-    # Тот же код без пробела — это повтор, а не новый вход.
-    replay = client.post("/api/session", json={"initData": _init_data(), "totp": code})
-    assert replay.status_code == 401
 
 
 def test_non_root_uses_isolated_shell_user(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -270,7 +357,10 @@ def test_csp_allows_miniapp_frame(tmp_path) -> None:  # type: ignore[no-untyped-
     policy = headers["Content-Security-Policy"]
     assert "frame-ancestors" in policy
     assert "https://web.telegram.org" in policy
-    assert client.get("/api/health").json()["totp"] is True
+    health = client.get("/api/health").json()
+    assert health["code"] is True
+    assert "totp" not in health
+    assert "setup" not in health
 
 
 def test_config_loads_ssh_and_frame_settings(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -285,7 +375,6 @@ def test_config_loads_ssh_and_frame_settings(tmp_path) -> None:  # type: ignore[
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 "TERMINAL_FRAME_ANCESTORS=\"'self' https://app.example.com\"",
                 f"TERMINAL_SSH_KEY={key}",
                 f"TERMINAL_SSH_KNOWN_HOSTS={known}",
@@ -308,7 +397,6 @@ def test_config_rejects_missing_ssh_key(tmp_path) -> None:  # type: ignore[no-un
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_SSH_KEY={tmp_path / 'missing'}",
             ]
         ),
@@ -330,7 +418,6 @@ def test_config_falls_back_to_pty_when_ssh_key_unreadable(  # type: ignore[no-un
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_SSH_KEY={key}",
             ]
         ),
@@ -348,7 +435,7 @@ def test_config_falls_back_to_pty_when_ssh_key_unreadable(  # type: ignore[no-un
     assert settings.ssh_key == ""
 
 
-def test_replay_is_durable_across_app_restarts(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_replay_is_durable_across_app_restarts(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     env = tmp_path / "terminal.env"
     env.write_text(
         "\n".join(
@@ -356,66 +443,20 @@ def test_replay_is_durable_across_app_restarts(tmp_path) -> None:  # type: ignor
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
             ]
         ),
         encoding="utf-8",
     )
     settings = TerminalSettings.load(env)
-    code = totp_code(settings.totp_secret)
     init_data = _init_data()
-    first = TestClient(create_app(settings)).post(
-        "/api/session", json={"initData": init_data, "totp": code}
-    )
+    first_client = TestClient(create_app(settings))
+    first = _login(first_client, monkeypatch, init_data=init_data)
     assert first.status_code == 200, first.text
-    second = TestClient(create_app(settings)).post(
-        "/api/session", json={"initData": init_data, "totp": code}
-    )
+    second_client = TestClient(create_app(settings))
+    second = _login(second_client, monkeypatch, init_data=init_data)
     assert second.status_code == 401
     assert "уже использован" in second.text
-
-
-def test_setup_shows_qr_until_first_successful_login(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    settings = _settings(tmp_path)
-    app = create_app(settings)
-    client = TestClient(app)
-
-    health = client.get("/api/health").json()
-    assert health["setup"] is True
-
-    no_auth = client.post("/api/setup", json={"initData": ""})
-    assert no_auth.status_code == 401
-
-    setup = client.post("/api/setup", json={"initData": _init_data()})
-    assert setup.status_code == 200, setup.text
-    body = setup.json()
-    assert body["secret"] == settings.totp_secret
-    assert body["otpauth"].startswith("otpauth://totp/")
-    assert "<svg" in body["qr_svg"]
-    assert "viewBox=" in body["qr_svg"]
-    assert 'width="' not in body["qr_svg"]
-
-    accepted = client.post(
-        "/api/session",
-        json={"initData": _init_data(), "totp": totp_code(settings.totp_secret)},
-    )
-    assert accepted.status_code == 200, accepted.text
-    assert (tmp_path / "totp-enrolled").exists()
-
-    assert client.get("/api/health").json()["setup"] is False
-    again = TestClient(create_app(settings)).post(
-        "/api/setup", json={"initData": _init_data()}
-    )
-    assert again.status_code == 403
-
-
-def test_setup_rejects_non_admin(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    app = create_app(_settings(tmp_path))
-    response = TestClient(app).post(
-        "/api/setup", json={"initData": _init_data(user_id=99)}
-    )
-    assert response.status_code == 403
 
 
 def test_terminal_root_session_enabled_by_default() -> None:
@@ -426,8 +467,27 @@ def test_terminal_root_session_enabled_by_default() -> None:
     html = (static / "index.html").read_text(encoding="utf-8")
     js = (static / "app.js").read_text(encoding="utf-8")
     assert 'id="root" type="checkbox" checked' in html
-    assert 'id="root-off"' in html
-    assert "rootOffEl" in js
+    assert "root-off" not in html
+    assert "rootOffEl" not in js
+    assert "Обычный shell без root" not in html
+    assert "sudo bash install.sh" not in html
+
+
+def test_terminal_login_has_no_totp_and_asks_code_in_telegram() -> None:
+    """Терминал не требует TOTP: код подтверждения приходит в Telegram."""
+    static = (
+        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
+    )
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    assert "Код TOTP" not in html
+    assert "TOTP" not in html
+    assert 'id="send-code"' in html
+    assert 'id="code"' in html
+    assert "Получить код в Telegram" in html
+    assert "/api/code" in js
+    assert "/api/setup" not in js
+    assert "requestCode" in js
 
 
 def test_terminal_has_virtual_keyboard() -> None:
@@ -459,16 +519,6 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert 'keysToggle.addEventListener("pointerdown"' in js
     assert 'matchMedia("(pointer: coarse)")' in js
     assert "setKeysOpen(true)" in js
-
-
-def test_terminal_hint_has_no_sudo() -> None:
-    """Подсказка в Mini App не показывает sudo: команда и так из-под root."""
-    static = (
-        Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
-    )
-    html = (static / "index.html").read_text(encoding="utf-8")
-    assert "stacksentry-menu terminal-root on" in html
-    assert "sudo bash install.sh" not in html
 
 
 def test_terminal_pty_has_job_control() -> None:

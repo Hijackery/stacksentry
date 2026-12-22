@@ -436,7 +436,7 @@ ${BOLD}Установка StackSentry${RESET}
   --force-config   перезаписать существующий .env значениями по умолчанию
   --no-start       установить, но не запускать сервис
   --init TYPE      менеджер служб: systemd, openrc или sysv (по умолчанию — авто)
-  --terminal       поставить отдельный веб-терминал (TOTP, root-сессия по умолчанию)
+  --terminal       поставить отдельный веб-терминал (код в Telegram, root-сессия по умолчанию)
   --root-terminal  то же + разрешить root-сессию (sudo -i) через sudoers
   --no-root-terminal  выключить root-сессию, обычный shell без sudo
   --no-terminal    не ставить терминал (на обновлении оставить как есть)
@@ -1200,7 +1200,7 @@ if [ "$INTERACTIVE" -eq 1 ] && [ "$ASSUME_YES" -eq 0 ]; then
         esac
     fi
     if [ "$TERMINAL_EXPLICIT" -eq 0 ] && [ "$TERMINAL" -eq 0 ]; then
-        ask "Установить веб-терминал (TOTP + root)? [Y/n] "
+        ask "Установить веб-терминал (код в Telegram + root)? [Y/n] "
         read -r _component_answer <&$READ_FD || _component_answer=""
         case "$_component_answer" in
             ""|y|Y|yes|да|д)
@@ -2232,14 +2232,11 @@ install_terminal() {
         return 1
     fi
     TERM_ACCESS_USER="${TERM_ADMIN_IDS%%,*}"
+    TERM_API_URL="$(env_get TELEGRAM_API_URL)"
+    [ -n "$TERM_API_URL" ] || TERM_API_URL="https://api.telegram.org"
+    TERM_API_URL="${TERM_API_URL%/}"
     _old_secret="$(sed -n 's/^TERMINAL_SECRET=//p' "$TERM_SECRETS" 2>/dev/null | head -1)"
     TERM_TICKET_SECRET="${_old_secret:-$("$PYTHON_BIN" -c 'import secrets; print(secrets.token_hex(32))')}"
-    _old_access="$(sed -n 's/^TERMINAL_ACCESS_TOKEN=//p' "$TERM_SECRETS" 2>/dev/null | head -1)"
-    TERM_ACCESS_TOKEN="${_old_access:-$("$PYTHON_BIN" -c 'import secrets; print(secrets.token_urlsafe(32))')}"
-    _old_totp="$(sed -n 's/^TERMINAL_TOTP_SECRET=//p' "$TERM_SECRETS" 2>/dev/null | head -1)"
-    TERM_TOTP="${_old_totp:-$("$PYTHON_BIN" -c 'import base64,secrets; print(base64.b32encode(secrets.token_bytes(20)).decode().rstrip("="))')}"
-    # Новый секрет — старую отметку «QR уже показан» сбрасываем.
-    [ -n "$_old_totp" ] || rm -f "$TERM_HOME/totp-enrolled"
     if [ "$TERMINAL_ORIGIN_EXPLICIT" -eq 0 ]; then
         TERMINAL_ORIGIN="$(sed -n 's/^TERMINAL_PUBLIC_ORIGIN=//p' "$TERM_ENV" 2>/dev/null | head -1)"
         case "$TERMINAL_ORIGIN" in
@@ -2267,7 +2264,7 @@ install_terminal() {
                 *) TERMINAL_PUBLIC=0 ;;
             esac
             if [ "$TERMINAL_PUBLIC" -eq 1 ]; then
-                info "Вход в терминал: Telegram + TOTP."
+                info "Вход в терминал: Telegram + одноразовый код в Telegram."
             fi
         else
             question TERMINAL_ORIGIN \
@@ -2284,9 +2281,8 @@ install_terminal() {
     cat > "$TERM_SECRETS" <<EOF
 TELEGRAM_BOT_TOKEN=$TERM_BOT_TOKEN
 TELEGRAM_ADMIN_IDS=$TERM_ADMIN_IDS
+TELEGRAM_API_URL=$TERM_API_URL
 TERMINAL_SECRET=$TERM_TICKET_SECRET
-TERMINAL_TOTP_SECRET=$TERM_TOTP
-TERMINAL_ACCESS_TOKEN=$TERM_ACCESS_TOKEN
 TERMINAL_ACCESS_USER=$TERM_ACCESS_USER
 EOF
     chown root:root "$TERM_SECRETS"
@@ -2315,14 +2311,13 @@ TERMINAL_SSH_PORT=22
 TERMINAL_SSH_KNOWN_HOSTS=$TERM_SSH_KNOWN_HOSTS
 TERMINAL_ENV=$TERM_ENV
 TERMINAL_REPLAY_DB=$TERM_HOME/replay.db
-TERMINAL_TOTP_ENROLLED=$TERM_HOME/totp-enrolled
 EOF
     chown root:root "$TERM_ENV"
     chmod 600 "$TERM_ENV"
 
     cat > "$TERM_UNIT" <<EOF
 [Unit]
-Description=StackSentry — web terminal (TOTP)
+Description=StackSentry — web terminal
 After=network-online.target
 Wants=network-online.target
 
@@ -2389,12 +2384,8 @@ EOF
         info "Терминал установлен, запуск пропущен (--no-start)"
     fi
 
-    info "Вход: Telegram + код TOTP из приложения-аутентификатора."
-    if [ -t 1 ]; then
-        printf '        TOTP secret: %s\n' "$TERM_TOTP"
-        printf '        otpauth: otpauth://totp/3X-UI%%20Sentry:root?secret=%s&issuer=3X-UI%%20Sentry\n' "$TERM_TOTP"
-        printf '        access token (вне Telegram): %s\n' "$TERM_ACCESS_TOKEN"
-    else
+    info "Вход: одноразовый код в Telegram (действует 5 минут)."
+    if [ ! -t 1 ]; then
         info "Секреты: sudo cat $TERM_SECRETS (только root)"
     fi
     if [ -n "$TERMINAL_ORIGIN" ]; then
@@ -2406,8 +2397,6 @@ EOF
     fi
     if [ "$TERMINAL_ALLOW_ROOT" -eq 1 ]; then
         warn "ROOT-терминал включён (sudo -i). Держите его за VPN/SSH-туннелем."
-    else
-        info "Root выключен. Включить: --root-terminal."
     fi
     return 0
 }

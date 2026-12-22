@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.22.0**. The project is public:
+Current version: **1.23.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -516,7 +516,7 @@ Main menu sections:
   password, TLS, CA bundle and timeout;
 - **Thresholds and alerts** — CPU, memory and disk thresholds (warning and
   critical), hysteresis, cooldown and subscription expiry warning days;
-- **Mini App and terminal** — Mini App status, TOTP secrets, terminal status,
+- **Mini App and terminal** — Mini App status, bot TOTP secret, terminal status,
   enabling and disabling the root session (full access) and the normal shell;
 - **Maintenance and more** — monitored services, log level, language, bot and
   panel core restart, apt update log, update check and install, editing any
@@ -791,8 +791,8 @@ If the terminal is installed, the installer asks whether to open it inside the
 Mini App. With automatic HTTPS it creates a separate `term.<host>` address and
 the “Terminal” tab appears without any manual Caddy setup. For a custom domain
 you can provide a ready HTTPS terminal URL. Terminal login is always protected
-by Telegram and TOTP. If you do not need a public terminal, answer `n`, and access
-stays available only through an SSH tunnel.
+by Telegram and a one-time code sent in Telegram. If you do not need a public
+terminal, answer `n`, and access stays available only through an SSH tunnel.
 
 One manual step remains: bind the **domain** to the bot in `@BotFather` →
 `/setdomain` → for example, `203-0-113-5.sslip.io` (without `https://` and
@@ -846,10 +846,12 @@ What happens:
 
 - a dedicated `stacksentry-term` user and `stacksentry-terminal` service are created;
 - the service listens on `127.0.0.1:8788` and is not exposed publicly;
-- login: Telegram `initData` **and a mandatory TOTP code** for every session.
-  Even if the administrator's Telegram account is compromised, access without
-  TOTP is impossible; outside Telegram the access token from
-  `/etc/stacksentry/terminal-secrets.env` (`600 root`) is also required;
+- login: Telegram `initData` **and a one-time code** that the bot sends to the
+  administrator's private chat. No authenticator app or TOTP is needed. The
+  code is valid for 5 minutes and can be used once; “Get code in Telegram”
+  sends a new code. A separate window works the same way: without Telegram
+  initData the code goes to the first administrator in Telegram, and no token
+  from the config is needed;
 - the installer automatically creates an Ed25519 SSH key
   (`/var/lib/stacksentry-term/terminal-ssh/id_ed25519`), adds its public part to the
   `authorized_keys` of `stacksentry-term`, and uses the key for a local SSH
@@ -862,7 +864,7 @@ What happens:
   `stacksentry-term ALL=(root) NOPASSWD: /bin/bash -l` rule. It is enabled by
   default, including on updates; the root checkbox is pre-checked in the login
   form. Disable it with `--no-root-terminal`;
-- terminal secrets (TOTP, tickets, access token, bot token) are **not passed**
+- terminal secrets (tickets, bot token) are **not passed**
   to the PTY: the shell gets only PATH/TERM/LANG/HOME/USER;
 - if the Mini App is already installed, an update automatically adds the terminal
   with the root session and publishes it at `term.<host>` behind the managed
@@ -876,7 +878,8 @@ What happens:
   is set. With automatic HTTPS the installer publishes the terminal at
   `term.<host>` and writes the address; for a custom domain use
   `--terminal-origin` or answer the wizard. The terminal opens in an iframe,
-  initData is passed via the hash, but TOTP is still requested separately.
+  initData is passed via the hash or postMessage, but login still needs a
+  one-time code from Telegram.
 
 Need only the bot without the extra services? Disable them at install time:
 `--no-webapp`, `--no-terminal`, `--no-root-terminal`, `--no-2fa`.
@@ -891,9 +894,9 @@ ssh -L 8788:127.0.0.1:8788 root@server
 For Telegram access set `--terminal-origin https://...` and put Caddy/Nginx with
 TLS in front of `127.0.0.1:8788`.
 
-> A root terminal is a real root shell. TOTP protects the login, but a compromised
-> web layer/session/dependency defeats it. Keep it behind VPN/SSH and do not
-> expose it publicly without a second perimeter.
+> A root terminal is a real root shell. A one-time code in Telegram protects the
+> login, but a compromised web layer/session/dependency defeats it. Keep it
+> behind VPN/SSH and do not expose it publicly without a second perimeter.
 
 ## 2FA: Mini App and dangerous actions
 
@@ -924,7 +927,8 @@ when generated; add it to Google Authenticator/Aegis/1Password. Show it later:
 `sudo stacksentry-menu totp` (root only). Protection: one-time code within the
 window, 3 attempts, 5-minute lockout, every success/failure is audited. The
 secret lives in `.env` with `640 root:<service group>` and is scrubbed from logs.
-The terminal uses a separate TOTP secret and asks for a code for every session.
+The terminal does not use TOTP: it asks for a one-time code sent by the bot in
+Telegram for every session.
 
 ## Secrets and storage
 
@@ -933,13 +937,13 @@ The terminal uses a separate TOTP secret and asks for a code for every session.
 - The terminal (if enabled) keeps its secrets separately:
   `/etc/stacksentry/terminal.env`, `600 root`; systemd passes them via
   `EnvironmentFile`, so the service user never reads the file.
-- Logs are scrubbed: the bot token in URLs, panel/terminal tokens, TOTP and the
-  access token are removed; `initData` is never logged; Telegram IDs are masked.
+- Logs are scrubbed: the bot token in URLs, panel/terminal tokens and TOTP are
+  removed; `initData` is never logged; Telegram IDs are masked.
 - `state.db` is `0600`; it contains Telegram IDs, audit and subscriptions.
 - Application-level encryption with a key on the same host adds little: a host
   compromise reveals the key. Use LUKS/VPS disk encryption and encrypted backups.
-  For the terminal, add a second factor (TOTP is already there) and access via
-  VPN/SSH tunnel.
+  For the terminal, access via VPN/SSH tunnel and do not publish it without a
+  second perimeter.
 
 ## Security
 
@@ -952,10 +956,10 @@ The terminal uses a separate TOTP secret and asks for a code for every session.
   bot's sandbox; a fallback exists when a transient unit is denied.
 - Risky actions require confirmation; the token is bound to the requesting
   administrator, is single-use, and everything is written to `audit_log`.
-- The terminal requires TOTP for every session: `initData` alone is not enough
-  if the Telegram account is compromised. The root session is enabled by default
-  (disable it with `--no-root-terminal`); the terminal SSH key stays on the
-  server and is never exposed.
+- The terminal asks for a one-time code in Telegram for every session: `initData`
+  alone is not enough, and no TOTP authenticator app is needed. The root session
+  is enabled by default (disable it with `--no-root-terminal`); the terminal SSH
+  key stays on the server and is never exposed.
 - The panel client does not follow redirects, panel values are escaped, and the
   bot token never reaches the logs even at `DEBUG`.
 - Repeats are limited by `ACTION_COOLDOWN`; Telegram flood control is retried with
