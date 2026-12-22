@@ -1171,6 +1171,14 @@ if [ "$WEBAPP_EXPLICIT" -eq 0 ] \
     WEBAPP=1
 fi
 
+# Mini App без терминала лишает доступа к shell из Telegram. При обновлении
+# доустанавливаем терминал с root-сессией, если его ещё нет.
+if [ "$TERMINAL_EXPLICIT" -eq 0 ] && [ "$TERMINAL" -eq 0 ] && [ "$WEBAPP" -eq 1 ]; then
+    TERMINAL=1
+    [ "$ROOT_TERMINAL_EXPLICIT" -eq 0 ] && TERMINAL_ALLOW_ROOT=1
+    [ "$TERMINAL_ORIGIN_EXPLICIT" -eq 0 ] && TERMINAL_PUBLIC=1
+fi
+
 # Свежая обычная установка: полный набор сразу, без отдельных флагов.
 # Явные --no-terminal/--no-webapp/--no-root-terminal/--no-2fa это отключают.
 if [ "$INTERACTIVE" -eq 1 ] && [ "$ASSUME_YES" -eq 0 ] \
@@ -2935,6 +2943,47 @@ install_webapp() {
         TERM_INSTALLED=1
         TERM_PUBLIC_ORIGIN="$(sed -n 's/^TERMINAL_PUBLIC_ORIGIN=//p' \
             "$TERM_ENV_FILE" 2>/dev/null | head -1)"
+        # Автоматический HTTPS уже опубликовал Mini App на <ip>.sslip.io.
+        # Публикуем терминал на term.<хост> и добавляем сайт в управляемый
+        # Caddyfile, чтобы вкладка «Терминал» появилась без ручной настройки.
+        if [ -n "$WEBAPP_ORIGIN" ] && [ -z "$TERM_PUBLIC_ORIGIN" ] \
+            && [ "$TERMINAL_ORIGIN_EXPLICIT" -eq 0 ]; then
+            _term_host="${WEBAPP_ORIGIN#https://}"
+            _term_port=""
+            case "$_term_host" in
+                *:*) _term_port="${_term_host##*:}"; _term_host="${_term_host%%:*}" ;;
+            esac
+            case "$_term_host" in
+                *.sslip.io)
+                    if [ -n "$_term_port" ]; then
+                        TERM_PUBLIC_ORIGIN="https://term.${_term_host}:${_term_port}"
+                    else
+                        TERM_PUBLIC_ORIGIN="https://term.${_term_host}"
+                    fi
+                    if [ -f /etc/caddy/Caddyfile ] \
+                        && grep -q 'StackSentry Mini App' /etc/caddy/Caddyfile 2>/dev/null \
+                        && ! grep -q 'reverse_proxy 127.0.0.1:8788' /etc/caddy/Caddyfile 2>/dev/null; then
+                        cat >> /etc/caddy/Caddyfile <<EOF
+
+https://term.${_term_host}${_term_port:+:$_term_port} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8788
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+    }
+}
+EOF
+                        chown root:caddy /etc/caddy/Caddyfile 2>/dev/null \
+                            || chown root:root /etc/caddy/Caddyfile
+                        chmod 644 /etc/caddy/Caddyfile
+                        systemctl restart caddy >/dev/null 2>&1 || true
+                    fi
+                    webapp_set_terminal_origin "$TERM_PUBLIC_ORIGIN"
+                    ;;
+            esac
+        fi
         if [ -n "$WEBAPP_ORIGIN" ]; then
             TERM_FRAME_ANCESTORS="'self' https://web.telegram.org https://*.telegram.org $WEBAPP_ORIGIN"
             if grep -q '^TERMINAL_FRAME_ANCESTORS=' "$TERM_ENV_FILE"; then

@@ -16,7 +16,7 @@ Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
 upgrade, reboot) happen only from a confirmed button and only for an
 administrator.
 
-Current version: **1.20.0**. The project is public:
+Current version: **1.21.0**. The project is public:
 [documentation](docs/README.md), [security policy](SECURITY.md). Updates come
 from `main` via the in-bot “Check for updates” button or
 `sudo stacksentry-menu update`; GitHub Releases and tags are not used.
@@ -484,7 +484,10 @@ SQLite that survives restarts.
 
 ## `stacksentry-menu` settings menu
 
-A console panel is available after installation:
+A console panel is available after installation. The main menu is a list of
+sections; each section opens its own submenu with bot settings. On a narrow
+phone screen the menu switches to a compact list without a frame and wraps long
+items by words:
 
 ```bash
 sudo stacksentry-menu              # interactive menu
@@ -495,68 +498,35 @@ sudo stacksentry-menu set PANEL_TIMEOUT 20
 sudo stacksentry-menu restart       # apply
 sudo stacksentry-menu detect        # detected OS, panels, VPN, services
 sudo stacksentry-menu restart-xray  # restart the core when supported
+sudo stacksentry-menu terminal      # terminal status in VPS and Mini App
+sudo stacksentry-menu terminal-root on|off  # terminal root session (full access)
 sudo stacksentry-menu apt-logs 100  # log of background apt upgrades
 sudo stacksentry-menu logs 100
 ```
 
-The interactive menu is drawn in a frame and grouped into sections; the live
-service state is shown on top:
+Main menu sections:
 
-```text
-╔════════════════════════════════════════════════════════╗
-│              StackSentry: control panel               │
-│  Service stacksentry-bot: ● running                    │
-│   Diagnostics                                          │
-│    1. Service state and recent errors                  │
-│    2. Show settings (secrets masked)                   │
-│    3. Bot log (last 50 lines)                          │
-│    4. Detected OS, panels, VPN, services               │
-│────────────────────────────────────────────────────────│
-│   Telegram                                             │
-│    5. Bot token (@BotFather)                           │
-│    6. Admin IDs                                        │
-│    7. Alert chat                                       │
-│   …                                                    │
-│   25. Check for StackSentry updates                    │
-│   26. Remove the bot                                   │
-│    0. Exit                                             │
-╚════════════════════════════════════════════════════════╝
-```
+- **Diagnostics and maintenance** — service state, show settings, bot log,
+  auto-detected OS, panels, VPN and services;
+- **Telegram and notifications** — bot token, admin IDs, Bot API URL, general alert
+  chat, separate routes for critical alerts, warnings, incidents and digests,
+  repeat reminders, escalation, quiet hours, heartbeat and inbound traffic limits;
+- **Panel and access** — panel type, URL and path, API token, Marzban login and
+  password, TLS, CA bundle and timeout;
+- **Thresholds and alerts** — CPU, memory and disk thresholds (warning and
+  critical), hysteresis, cooldown and subscription expiry warning days;
+- **Mini App and terminal** — Mini App status, TOTP secrets, terminal status,
+  enabling and disabling the root session (full access) and the normal shell;
+- **Maintenance and more** — monitored services, log level, language, bot and
+  panel core restart, apt update log, update check and install, editing any
+  allow-listed key and removing the bot.
 
-### What each item does and what to enter
-
-| Item | What it does | What to enter | Example |
-|---|---|---|---|
-| 1 | service state and recent errors | - | - |
-| 2 | shows settings, secrets masked | - | - |
-| 3 | bot log, 50 lines | - | - |
-| 4 | auto-detect: OS, package manager, panels, VPN, services | - | - |
-| 5 | Telegram bot token | the value from @BotFather | `123456789:AAH...` |
-| 6 | administrator IDs | numbers separated by commas | `11111111,22222222` |
-| 7 | alert chat | chat ID; group IDs are negative; empty: private | `-1001234567890` |
-| 8 | panel type (`PANEL_TYPE`) | one of the supported types | `s-ui` |
-| 9 | panel address (`PANEL_URL`) | scheme, host, port and (S-UI/Hiddify) the panel path | `https://panel.example.com:5580` |
-| 10 | panel path (`PANEL_BASE_PATH`) | 3X-UI `webBasePath`; S-UI/Hiddify usually include it in the URL | empty or `mypanel` |
-| 11 | panel API token | 3X-UI/Remnawave/S-UI token or Hiddify admin UUID | `AbCdEf...` |
-| 12 | Marzban username and password (submenu) | `PANEL_USERNAME`, `PANEL_PASSWORD` | `admin`, `***` |
-| 13 | TLS and CA (submenu) | `PANEL_VERIFY_TLS`: `true`/`false`; `PANEL_CA_BUNDLE`: PEM path | `true`, `/etc/ssl/panel-ca.pem` |
-| 14 | CPU thresholds (submenu) | `CPU_WARN` and `CPU_CRIT`, % | `80`, `95` |
-| 15 | memory thresholds (submenu) | `MEM_WARN` and `MEM_CRIT`, % | `85`, `95` |
-| 16 | disk thresholds (submenu) | `DISK_WARN` and `DISK_CRIT`, % | `85`, `93` |
-| 17 | hysteresis and cooldown (submenu) | `ALERT_HYSTERESIS` in %, `ALERT_COOLDOWN` in s | `5`, `1800` |
-| 18 | days before a subscription expiry warning | a whole number of days | `3` |
-| 19 | monitored services | service names separated by commas | `x-ui,fail2ban` |
-| 20 | log level | `DEBUG` / `INFO` / `WARNING` / `ERROR` | `INFO` |
-| 21 | any allow-listed key | the key name first, then the value | `DISK_PATH` → `/` |
-| 22 | restart the bot and verify | - | - |
-| 23 | restart the panel core | `y` to confirm | `y` |
-| 24 | update from `main` | - | - |
-| 25 | check for StackSentry updates | - | - |
-| 26 | removal | `yes` to confirm | `yes` |
+Each submenu shows the service state, a wrong number prints the valid range, and
+`0` returns to the main menu.
 
 An empty value clears a setting: `sudo stacksentry-menu set PANEL_BASE_PATH ""`.
-For items 4–17 you can skip the menu and use
-`sudo stacksentry-menu set KEY VALUE` directly (same as item 18, one command).
+Any setting can also be changed with a single command:
+`sudo stacksentry-menu set KEY VALUE`.
 
 ```bash
 # value examples
@@ -816,6 +786,10 @@ What happens:
   form. Disable it with `--no-root-terminal`;
 - terminal secrets (TOTP, tickets, access token, bot token) are **not passed**
   to the PTY: the shell gets only PATH/TERM/LANG/HOME/USER;
+- if the Mini App is already installed, an update automatically adds the terminal
+  with the root session and publishes it at `term.<host>` behind the managed
+  Caddy; enable or disable the root session from the VPS terminal with
+  `sudo stacksentry-menu terminal-root on|off`;
 - on a phone the web terminal has an on-screen keypad: the `⌨` button opens
   arrows, Tab, Enter/Backspace, Ctrl/Alt and special characters; Ctrl and Alt
   also apply to the system keyboard;

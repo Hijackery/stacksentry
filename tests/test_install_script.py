@@ -256,8 +256,8 @@ def test_update_ignores_installed_prefix_as_source() -> None:
 def test_shell_menu_can_change_language() -> None:
     menu = (BASE_DIR / "install" / "stacksentry-menu").read_text(encoding="utf-8")
     assert "LANGUAGE" in menu
-    assert "29|Язык интерфейса" in menu
-    assert "29) menu_edit_key LANGUAGE" in menu
+    assert "3|Язык интерфейса бота и Mini App (ru/en)" in menu
+    assert "maint:3) menu_edit_key LANGUAGE" in menu
 
 
 def test_installer_creates_self_update_unit_for_bot_updates() -> None:
@@ -836,8 +836,8 @@ def test_installer_supports_2fa() -> None:
         " (или --no-2fa)"
     ) in text
     assert "Код подтверждён" in text
-    assert "26) cmd_totp" in menu
-    assert "27) cmd_webapp" in menu
+    assert "web:2) cmd_totp" in menu
+    assert "web:1) cmd_webapp" in menu
     assert "webapp|mini-app|miniapp) cmd_webapp" in menu
     assert "Показать TOTP-секрет" in menu
     assert "Статус Mini App" in menu
@@ -902,6 +902,35 @@ def test_self_update_is_exposed_through_the_narrow_sudoers() -> None:
     assert "/etc/stacksentry.conf" in text
     # Метаданные для проверки обновлений.
     assert ".stacksentry-install" in text
+
+
+def test_update_adds_terminal_with_root_for_existing_mini_app() -> None:
+    """Обновление не оставляет Mini App без терминала и root-доступа."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "Mini App без терминала лишает доступа к shell из Telegram" in text
+    assert (
+        '[ "$TERMINAL_EXPLICIT" -eq 0 ] && [ "$TERMINAL" -eq 0 ] && [ "$WEBAPP" -eq 1 ]'
+        in text
+    )
+    assert "TERMINAL_PUBLIC=1" in text
+    # Терминал публикуется на term.<sslip.io> в управляемом Caddy.
+    assert "*.sslip.io)" in text
+    assert 'TERM_PUBLIC_ORIGIN="https://term.${_term_host}' in text
+    assert "reverse_proxy 127.0.0.1:8788" in text
+    assert 'webapp_set_terminal_origin "$TERM_PUBLIC_ORIGIN"' in text
+    menu = (BASE_DIR / "install" / "stacksentry-menu").read_text(encoding="utf-8")
+    assert "cmd_terminal_root" in menu
+    assert "web:4) cmd_terminal_root on" in menu
+    assert "web:5) cmd_terminal_root off" in menu
+
+
+def test_terminal_tab_is_always_visible_in_mini_app() -> None:
+    """Вкладка «Терминал» есть всегда: если не настроена, показывает подсказку."""
+    app_js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'state.tabs = [...BASE_TABS, ["terminal", "Терминал"]];' in app_js
+    assert "sudo stacksentry-menu terminal" in app_js
 
 
 def test_webapp_has_separate_user_and_state() -> None:

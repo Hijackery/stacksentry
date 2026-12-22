@@ -45,54 +45,115 @@ repeat_char() {
 }
 
 # Пункты меню: g|заголовок группы, s|разделитель, ЧИСЛО|подпись.
+# Главное меню — разделы, каждый раздел открывает своё подменю настроек бота.
 MENU_ROWS=(
+    "g|Разделы"
+    "1|Диагностика и обслуживание"
+    "2|Telegram и уведомления"
+    "3|Панель и доступы"
+    "4|Пороги и алерты"
+    "5|Mini App и терминал"
+    "6|Обслуживание и прочее"
+    "0|Выход"
+)
+
+SUB_DIAG=(
     "g|Диагностика"
     "1|Состояние службы и последние ошибки"
     "2|Показать настройки (секреты замаскированы)"
     "3|Журнал бота (последние 50 строк)"
     "4|Что найдено на сервере (ОС, панели, VPN)"
-    "s|"
-    "g|Telegram"
-    "5|Токен бота (@BotFather)"
-    "6|ID администраторов"
-    "7|Чат для алертов"
-    "s|"
-    "g|Панель"
-    "8|Тип панели (3x-ui/marzban/marzneshin/pasarguard/remnawave/s-ui/hiddify/outline)"
-    "9|Адрес панели (PANEL_URL)"
-    "10|Путь панели / webBasePath"
-    "11|API-токен панели"
-    "12|Логин и пароль (Marzban)"
-    "13|Проверка TLS и CA-сертификат"
-    "s|"
-    "g|Пороги и алерты"
-    "14|Загрузка CPU (предупреждение/критично)"
-    "15|Память (предупреждение/критично)"
-    "16|Диск (предупреждение/критично)"
-    "17|Гистерезис и кулдаун"
-    "18|За сколько дней предупреждать о подписке"
-    "s|"
-    "g|Обслуживание"
-    "19|Службы под наблюдением"
-    "20|Уровень логирования"
-    "21|Изменить любой ключ по имени"
-    "22|Перезапустить бота"
-    "23|Перезапустить ядро панели (3X-UI/Marzban/PasarGuard/S-UI)"
-    "24|Обновить бота с GitHub"
-    "s|"
-    "g|Безопасность и доступ"
-    "25|Проверить обновления StackSentry"
-    "26|Показать TOTP-секрет / настроить 2FA"
-    "27|Статус Mini App и адрес для /setdomain"
-    "s|"
-    "28|Удалить бота"
-    "29|Язык интерфейса бота и Mini App (ru/en)"
-    "0|Выход"
+    "0|Назад"
 )
+
+SUB_TG=(
+    "g|Telegram"
+    "1|Токен бота (@BotFather)"
+    "2|ID администраторов"
+    "3|Bot API URL (свой сервер или прокси)"
+    "g|Маршруты алертов"
+    "4|Общий чат алертов (ALERT_CHAT_ID)"
+    "5|Чат критических алертов"
+    "6|Тема критических алертов"
+    "7|Чат предупреждений"
+    "8|Тема предупреждений"
+    "9|Чат инцидентов"
+    "10|Тема инцидентов"
+    "11|Чат дайджестов"
+    "12|Тема дайджестов"
+    "g|Уведомления"
+    "13|Повтор напоминания, минут (ALERT_REPEAT_MINUTES)"
+    "14|Эскалация warning → critical, минут"
+    "15|Тихие часы: начало (HH:MM)"
+    "16|Тихие часы: конец (HH:MM)"
+    "17|Уведомлять о восстановлении (0/1)"
+    "18|Heartbeat URL"
+    "19|Интервал heartbeat, сек"
+    "0|Назад"
+)
+
+SUB_PANEL=(
+    "g|Панель"
+    "1|Тип панели (3x-ui/marzban/marzneshin/pasarguard/remnawave/s-ui/hiddify/outline)"
+    "2|Адрес панели (PANEL_URL)"
+    "3|Путь панели / webBasePath"
+    "4|API-токен панели"
+    "5|Логин администратора (Marzban)"
+    "6|Пароль администратора (Marzban)"
+    "7|Проверка TLS (PANEL_VERIFY_TLS)"
+    "8|CA-сертификат (PANEL_CA_BUNDLE)"
+    "9|Таймаут панели (PANEL_TIMEOUT)"
+    "0|Назад"
+)
+
+SUB_LIMITS=(
+    "g|Пороги и алерты"
+    "1|Загрузка CPU: предупреждение"
+    "2|Загрузка CPU: критично"
+    "3|Память: предупреждение"
+    "4|Память: критично"
+    "5|Диск: предупреждение"
+    "6|Диск: критично"
+    "7|Гистерезис (ALERT_HYSTERESIS)"
+    "8|Кулдаун (ALERT_COOLDOWN)"
+    "9|За сколько дней предупреждать о подписке"
+    "0|Назад"
+)
+
+SUB_WEB=(
+    "g|Mini App"
+    "1|Статус Mini App и адрес для /setdomain"
+    "2|Показать TOTP-секрет / настроить 2FA"
+    "g|Терминал"
+    "3|Статус терминала в VPS и Mini App"
+    "4|Включить root-сессию терминала (полный доступ)"
+    "5|Выключить root-сессию (обычный shell)"
+    "0|Назад"
+)
+
+SUB_MAINT=(
+    "g|Обслуживание"
+    "1|Службы под наблюдением (SERVICES)"
+    "2|Уровень логирования"
+    "3|Язык интерфейса бота и Mini App (ru/en)"
+    "4|Перезапустить бота"
+    "5|Перезапустить ядро панели (3X-UI/Marzban/PasarGuard/S-UI)"
+    "6|Журнал фоновых apt-обновлений"
+    "g|Обновления"
+    "7|Проверить обновления StackSentry"
+    "8|Обновить бота с GitHub"
+    "g|Прочее"
+    "9|Изменить любой ключ по имени"
+    "10|Удалить бота"
+    "0|Назад"
+)
+
+CURRENT_ROWS=("${MENU_ROWS[@]}")
+CURRENT_TITLE="StackSentry — панель управления"
 
 menu_max() {
     local spec n max=0
-    for spec in "${MENU_ROWS[@]}"; do
+    for spec in "${CURRENT_ROWS[@]}"; do
         case "$spec" in
             g\|*|s\|*) continue ;;
         esac
@@ -122,7 +183,7 @@ draw_compact_menu() {
     printf '\n%sStackSentry%s\n' "$BOLD" "$RESET"
     printf '%s\n' "$(strip_ansi "$status")"
     local spec kind payload wrapped
-    for spec in "${MENU_ROWS[@]}"; do
+    for spec in "${CURRENT_ROWS[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
             g)
@@ -138,14 +199,14 @@ draw_compact_menu() {
 }
 
 draw_menu() {
-    local status="$1" title="StackSentry — панель управления"
+    local status="$1" title="${CURRENT_TITLE:-StackSentry — панель управления}"
     if [ "${STACKSENTRY_COMPACT:-0}" = "1" ] || [ "$(term_width)" -lt 70 ]; then
         draw_compact_menu "$status"
         return
     fi
     local -a rows=("$title" "$status") kinds=("title" "status")
     local spec kind payload
-    for spec in "${MENU_ROWS[@]}"; do
+    for spec in "${CURRENT_ROWS[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
             g) rows+=("  $payload"); kinds+=("group") ;;
@@ -232,6 +293,13 @@ need_env() {
 #: Ключи, которые безопасно менять из меню (значения проверяются ниже).
 EDITABLE_KEYS=(
     TELEGRAM_BOT_TOKEN TELEGRAM_ADMIN_IDS ALERT_CHAT_ID TELEGRAM_API_URL
+    ALERT_CRITICAL_CHAT_ID ALERT_CRITICAL_TOPIC_ID
+    ALERT_WARNING_CHAT_ID ALERT_WARNING_TOPIC_ID
+    ALERT_INCIDENT_CHAT_ID ALERT_INCIDENT_TOPIC_ID
+    ALERT_DIGEST_CHAT_ID ALERT_DIGEST_TOPIC_ID
+    ALERT_REPEAT_MINUTES ALERT_ESCALATE_MINUTES ALERT_NOTIFY_RECOVERY
+    ALERT_QUIET_START ALERT_QUIET_END HEARTBEAT_URL HEARTBEAT_INTERVAL
+    INBOUND_TRAFFIC_WARN_GB INBOUND_TRAFFIC_CRIT_GB
     PANEL_URL PANEL_BASE_PATH PANEL_API_TOKEN PANEL_TYPE PANEL_USERNAME PANEL_PASSWORD PANEL_VERIFY_TLS PANEL_CA_BUNDLE
     SERVICES DISK_PATH PANEL_TIMEOUT
     CPU_WARN CPU_CRIT MEM_WARN MEM_CRIT DISK_WARN DISK_CRIT
@@ -254,6 +322,26 @@ declare -A KEY_HINT=(
     [SERVICES]="юниты под наблюдением, через запятую"
     [LOG_LEVEL]="DEBUG, INFO, WARNING или ERROR"
     [LANGUAGE]="язык интерфейса: ru или en"
+    [TELEGRAM_API_URL]="https://api.telegram.org или адрес своего Bot API"
+    [ALERT_CRITICAL_CHAT_ID]="чат для критических алертов; пусто — общий ALERT_CHAT_ID"
+    [ALERT_CRITICAL_TOPIC_ID]="тема в чате критических алертов (для групп с темами)"
+    [ALERT_WARNING_CHAT_ID]="чат для предупреждений; пусто — общий ALERT_CHAT_ID"
+    [ALERT_WARNING_TOPIC_ID]="тема в чате предупреждений"
+    [ALERT_INCIDENT_CHAT_ID]="чат для инцидентов; пусто — обычные маршруты"
+    [ALERT_INCIDENT_TOPIC_ID]="тема в чате инцидентов"
+    [ALERT_DIGEST_CHAT_ID]="чат для дайджестов; пусто — обычные маршруты"
+    [ALERT_DIGEST_TOPIC_ID]="тема в чате дайджестов"
+    [ALERT_REPEAT_MINUTES]="через сколько минут повторять напоминание о нерешённом алерте (0 — выкл)"
+    [ALERT_ESCALATE_MINUTES]="через сколько минут эскалировать warning до critical (0 — выкл)"
+    [ALERT_NOTIFY_RECOVERY]="1 — присылать «восстановлено», 0 — не присылать"
+    [ALERT_QUIET_START]="начало тихих часов HH:MM или пусто"
+    [ALERT_QUIET_END]="конец тихих часов HH:MM или пусто"
+    [HEARTBEAT_URL]="URL dead-man's switch или пусто"
+    [HEARTBEAT_INTERVAL]="интервал heartbeat в секундах"
+    [INBOUND_TRAFFIC_WARN_GB]="порог трафика inbound'а, ГБ (0 — выкл)"
+    [INBOUND_TRAFFIC_CRIT_GB]="критический порог трафика inbound'а, ГБ (0 — выкл)"
+    [PANEL_TIMEOUT]="таймаут запросов к панели, секунд"
+    [PANEL_CA_BUNDLE]="путь к PEM-сертификату или пусто"
 )
 
 is_editable() {
@@ -284,16 +372,37 @@ check_value() {
                 *) die "$key должен начинаться с http:// или https://" ;;
             esac
             ;;
+        HEARTBEAT_URL)
+            [ -z "$value" ] || case "$value" in
+                http://*|https://*) ;;
+                *) die "HEARTBEAT_URL должен начинаться с http:// или https://" ;;
+            esac
+            ;;
         CPU_WARN|CPU_CRIT|MEM_WARN|MEM_CRIT|DISK_WARN|DISK_CRIT|ALERT_HYSTERESIS|PANEL_TIMEOUT)
             printf '%s' "$value" | grep -qE '^[0-9]+([.][0-9]+)?$' \
                 || die "$key — это процент, например 85"
             ;;
-        ALERT_CHAT_ID)
+        INBOUND_TRAFFIC_WARN_GB|INBOUND_TRAFFIC_CRIT_GB)
+            printf '%s' "$value" | grep -qE '^[0-9]+([.][0-9]+)?$' \
+                || die "$key — число гигабайт, например 100"
+            ;;
+        ALERT_CHAT_ID|ALERT_CRITICAL_CHAT_ID|ALERT_WARNING_CHAT_ID|ALERT_INCIDENT_CHAT_ID|ALERT_DIGEST_CHAT_ID)
             # У групп и каналов ID отрицательный; пусто — алерты в личку.
             [ -z "$value" ] || printf '%s' "$value" | grep -qE '^-?[0-9]+$' \
-                || die "ALERT_CHAT_ID — целое число (у групп отрицательное)"
+                || die "$key — целое число (у групп отрицательное)"
             ;;
-        ALERT_COOLDOWN|EXPIRING_SOON_DAYS|CHECK_INTERVAL|ACTION_COOLDOWN|CONFIRM_TTL|COMMAND_TIMEOUT)
+        ALERT_CRITICAL_TOPIC_ID|ALERT_WARNING_TOPIC_ID|ALERT_INCIDENT_TOPIC_ID|ALERT_DIGEST_TOPIC_ID)
+            [ -z "$value" ] || printf '%s' "$value" | grep -qE '^[0-9]+$' \
+                || die "$key — целое число (номер темы)"
+            ;;
+        ALERT_QUIET_START|ALERT_QUIET_END)
+            [ -z "$value" ] || printf '%s' "$value" | grep -qE '^([01][0-9]|2[0-3]):[0-5][0-9]$' \
+                || die "$key — время HH:MM, например 23:00"
+            ;;
+        ALERT_NOTIFY_RECOVERY)
+            case "$value" in 0|1) ;; *) die "ALERT_NOTIFY_RECOVERY: 0 или 1" ;; esac
+            ;;
+        ALERT_COOLDOWN|ALERT_REPEAT_MINUTES|ALERT_ESCALATE_MINUTES|HEARTBEAT_INTERVAL|EXPIRING_SOON_DAYS|CHECK_INTERVAL|ACTION_COOLDOWN|CONFIRM_TTL|COMMAND_TIMEOUT)
             printf '%s' "$value" | grep -qE '^[0-9]+$' || die "$key — целое число"
             ;;
         PANEL_TYPE)
@@ -704,6 +813,84 @@ cmd_webapp() {
     info "Домен в Telegram: @BotFather -> /setdomain $domain"
 }
 
+cmd_terminal() {
+    need_env
+    local term_env=/etc/stacksentry/terminal.env
+    local unit=/etc/systemd/system/stacksentry-terminal.service
+    head1 "Терминал в Mini App"
+    if [ ! -f "$term_env" ]; then
+        warn "Веб-терминал не установлен."
+        info "Установить: sudo bash $PREFIX/install.sh --terminal-auto"
+        return 0
+    fi
+    local allow public origin state
+    allow="$(sed -n 's/^TERMINAL_ALLOW_ROOT=//p' "$term_env" | head -1)"
+    public="$(sed -n 's/^TERMINAL_PUBLIC_ORIGIN=//p' "$term_env" | head -1)"
+    origin="$(sed -n 's/^WEBAPP_TERMINAL_ORIGIN=//p' "$ENV_FILE" | head -1)"
+    if [ "${allow:-0}" = "1" ]; then
+        ok "Root-сессия: включена (полный доступ, sudo -i)"
+    else
+        warn "Root-сессия: выключена (обычный shell)"
+    fi
+    printf '  TERMINAL_PUBLIC_ORIGIN=%s\n' "${public:-<пусто>}"
+    printf '  WEBAPP_TERMINAL_ORIGIN=%s\n' "${origin:-<пусто>}"
+    if command -v systemctl >/dev/null 2>&1; then
+        if systemctl is-active --quiet stacksentry-terminal 2>/dev/null; then
+            state="работает"
+        else
+            state="не работает"
+        fi
+        printf '  служба stacksentry-terminal: %s\n' "$state"
+    fi
+    [ -f "$unit" ] || warn "Юнит stacksentry-terminal.service не найден"
+    if [ -z "${origin:-}" ]; then
+        info "Вкладки терминала в Mini App ещё нет."
+        info "Включить: sudo bash $PREFIX/install.sh --update --yes"
+    fi
+}
+
+cmd_terminal_root() {
+    local mode="${1:-}"
+    need_root "terminal-root"
+    local env_file=/etc/stacksentry/terminal.env
+    local sudoers=/etc/sudoers.d/stacksentry-terminal
+    [ -f "$env_file" ] || die "Терминал не установлен: нет $env_file"
+    case "$mode" in on|off) ;; *) die "terminal-root: укажите on или off" ;; esac
+    local shell_user term_user value
+    shell_user="$(sed -n 's/^TERMINAL_SHELL_USER=//p' "$env_file" | head -1)"
+    shell_user="${shell_user:-stacksentry-shell}"
+    term_user="${TERM_USER:-stacksentry-term}"
+    case "$shell_user" in (*[!a-z0-9_-]*) die "некорректный TERMINAL_SHELL_USER" ;; esac
+    if [ "$mode" = "on" ]; then value=1; else value=0; fi
+    local tmp="$env_file.tmp.$$"
+    grep -vE '^TERMINAL_ALLOW_ROOT=' "$env_file" >"$tmp" 2>/dev/null || true
+    printf 'TERMINAL_ALLOW_ROOT=%s\n' "$value" >>"$tmp"
+    install -o root -g root -m 0600 "$tmp" "$env_file"
+    rm -f "$tmp"
+    local rules="$sudoers.tmp.$$"
+    {
+        printf '%s ALL=(%s) NOPASSWD: /bin/bash -l\n' "$term_user" "$shell_user"
+        if [ "$value" -eq 1 ]; then
+            printf '%s ALL=(root) NOPASSWD: /bin/bash -l\n' "$term_user"
+        fi
+    } >"$rules"
+    if command -v visudo >/dev/null 2>&1 && ! visudo -cf "$rules" >/dev/null 2>&1; then
+        rm -f "$rules"
+        die "visudo не принял правила терминала"
+    fi
+    install -o root -g root -m 0440 "$rules" "$sudoers"
+    rm -f "$rules"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl try-restart stacksentry-terminal >/dev/null 2>&1 || true
+    fi
+    if [ "$value" -eq 1 ]; then
+        ok "Root-сессия терминала включена"
+    else
+        ok "Root-сессия терминала выключена"
+    fi
+    info "Откройте терминал в Mini App заново"
+}
+
 cmd_apt_logs() {
     need_root "apt-logs"
     local lines="${1:-80}"
@@ -778,59 +965,107 @@ PY
     fi
 }
 
-menu() {
+pause_menu() {
+    if [ -t 0 ] || [ "$READ_FD" = "3" ]; then
+        ask "Enter — вернуться в меню…"
+        read -r _ <&$READ_FD || true
+    fi
+}
+
+clear_screen() {
+    if [ -t 1 ] && [ -z "${STACKSENTRY_NO_CLEAR:-}" ] && command -v clear >/dev/null 2>&1; then
+        clear
+    fi
+}
+
+submenu() {
+    local name="$1" title="$2"
+    case "$name" in
+        diag) CURRENT_ROWS=("${SUB_DIAG[@]}") ;;
+        tg) CURRENT_ROWS=("${SUB_TG[@]}") ;;
+        panel) CURRENT_ROWS=("${SUB_PANEL[@]}") ;;
+        limits) CURRENT_ROWS=("${SUB_LIMITS[@]}") ;;
+        web) CURRENT_ROWS=("${SUB_WEB[@]}") ;;
+        maint) CURRENT_ROWS=("${SUB_MAINT[@]}") ;;
+        *) return 0 ;;
+    esac
+    CURRENT_TITLE="$title"
     local max
     max="$(menu_max)"
     while true; do
-        if [ -t 1 ] && [ -z "${STACKSENTRY_NO_CLEAR:-}" ] && command -v clear >/dev/null 2>&1; then
-            clear
-        fi
+        clear_screen
         draw_menu "$(menu_status_line)"
         ask "Выберите пункт [0-$max]: "
         local choice=""
         read -r choice <&$READ_FD || choice=""
-        case "$choice" in
-            q|Q|"") continue ;;
-        esac
-        case "$choice" in
-            1) cmd_status ;;
-            2) cmd_show ;;
-            3) cmd_logs 50 ;;
-            4) cmd_detect ;;
-            5) menu_edit_key TELEGRAM_BOT_TOKEN ;;
-            6) menu_edit_key TELEGRAM_ADMIN_IDS ;;
-            7) menu_edit_key ALERT_CHAT_ID ;;
-            8) menu_edit_key PANEL_TYPE ;;
-            9) menu_edit_key PANEL_URL ;;
-            10) menu_edit_key PANEL_BASE_PATH ;;
-            11) menu_edit_key PANEL_API_TOKEN ;;
-            12) menu_pick "Доступы Marzban" PANEL_USERNAME PANEL_PASSWORD ;;
-            13) menu_pick "Сертификат панели" PANEL_VERIFY_TLS PANEL_CA_BUNDLE ;;
-            14) menu_pick "Порог CPU" CPU_WARN CPU_CRIT ;;
-            15) menu_pick "Порог памяти" MEM_WARN MEM_CRIT ;;
-            16) menu_pick "Порог диска" DISK_WARN DISK_CRIT ;;
-            17) menu_pick "Гистерезис и кулдаун" ALERT_HYSTERESIS ALERT_COOLDOWN ;;
-            18) menu_edit_key EXPIRING_SOON_DAYS ;;
-            19) menu_edit_key SERVICES ;;
-            20) menu_edit_key LOG_LEVEL ;;
-            21)
-                ask "Имя ключа (stacksentry-menu keys — список): "
-                local key=""
-                read -r key <&$READ_FD || key=""
-                [ -n "$key" ] && menu_edit_key "$key"
-                ;;
-            22) cmd_restart ;;
-            23)
+        case "$choice" in q|Q|"") continue ;; esac
+        case "$name:$choice" in
+            diag:1) cmd_status ;;
+            diag:2) cmd_show ;;
+            diag:3) cmd_logs 50 ;;
+            diag:4) cmd_detect ;;
+            tg:1) menu_edit_key TELEGRAM_BOT_TOKEN ;;
+            tg:2) menu_edit_key TELEGRAM_ADMIN_IDS ;;
+            tg:3) menu_edit_key TELEGRAM_API_URL ;;
+            tg:4) menu_edit_key ALERT_CHAT_ID ;;
+            tg:5) menu_edit_key ALERT_CRITICAL_CHAT_ID ;;
+            tg:6) menu_edit_key ALERT_CRITICAL_TOPIC_ID ;;
+            tg:7) menu_edit_key ALERT_WARNING_CHAT_ID ;;
+            tg:8) menu_edit_key ALERT_WARNING_TOPIC_ID ;;
+            tg:9) menu_edit_key ALERT_INCIDENT_CHAT_ID ;;
+            tg:10) menu_edit_key ALERT_INCIDENT_TOPIC_ID ;;
+            tg:11) menu_edit_key ALERT_DIGEST_CHAT_ID ;;
+            tg:12) menu_edit_key ALERT_DIGEST_TOPIC_ID ;;
+            tg:13) menu_edit_key ALERT_REPEAT_MINUTES ;;
+            tg:14) menu_edit_key ALERT_ESCALATE_MINUTES ;;
+            tg:15) menu_edit_key ALERT_QUIET_START ;;
+            tg:16) menu_edit_key ALERT_QUIET_END ;;
+            tg:17) menu_edit_key ALERT_NOTIFY_RECOVERY ;;
+            tg:18) menu_edit_key HEARTBEAT_URL ;;
+            tg:19) menu_edit_key HEARTBEAT_INTERVAL ;;
+            panel:1) menu_edit_key PANEL_TYPE ;;
+            panel:2) menu_edit_key PANEL_URL ;;
+            panel:3) menu_edit_key PANEL_BASE_PATH ;;
+            panel:4) menu_edit_key PANEL_API_TOKEN ;;
+            panel:5) menu_edit_key PANEL_USERNAME ;;
+            panel:6) menu_edit_key PANEL_PASSWORD ;;
+            panel:7) menu_edit_key PANEL_VERIFY_TLS ;;
+            panel:8) menu_edit_key PANEL_CA_BUNDLE ;;
+            panel:9) menu_edit_key PANEL_TIMEOUT ;;
+            limits:1) menu_edit_key CPU_WARN ;;
+            limits:2) menu_edit_key CPU_CRIT ;;
+            limits:3) menu_edit_key MEM_WARN ;;
+            limits:4) menu_edit_key MEM_CRIT ;;
+            limits:5) menu_edit_key DISK_WARN ;;
+            limits:6) menu_edit_key DISK_CRIT ;;
+            limits:7) menu_edit_key ALERT_HYSTERESIS ;;
+            limits:8) menu_edit_key ALERT_COOLDOWN ;;
+            limits:9) menu_edit_key EXPIRING_SOON_DAYS ;;
+            web:1) cmd_webapp ;;
+            web:2) cmd_totp ;;
+            web:3) cmd_terminal ;;
+            web:4) cmd_terminal_root on ;;
+            web:5) cmd_terminal_root off ;;
+            maint:1) menu_edit_key SERVICES ;;
+            maint:2) menu_edit_key LOG_LEVEL ;;
+            maint:3) menu_edit_key LANGUAGE ;;
+            maint:4) cmd_restart ;;
+            maint:5)
                 ask "Перезапустить ядро панели? [y/N] "
                 local yes=""
                 read -r yes <&$READ_FD || yes=""
                 case "$yes" in (y|Y|yes|да) cmd_restart_xray ;; (*) info "Отменено" ;; esac
                 ;;
-            24) cmd_update ;;
-            25) cmd_update_check ;;
-            26) cmd_totp ;;
-            27) cmd_webapp ;;
-            28)
+            maint:6) cmd_apt_logs 80 ;;
+            maint:7) cmd_update_check ;;
+            maint:8) cmd_update ;;
+            maint:9)
+                ask "Имя ключа (stacksentry-menu keys — список): "
+                local key=""
+                read -r key <&$READ_FD || key=""
+                [ -n "$key" ] && menu_edit_key "$key"
+                ;;
+            maint:10)
                 ask "Удалить бота? Это необратимо, введите yes: "
                 local confirm=""
                 read -r confirm <&$READ_FD || confirm=""
@@ -843,14 +1078,35 @@ menu() {
                     *) info "Отменено" ;;
                 esac
                 ;;
-            29) menu_edit_key LANGUAGE ;;
-            0) exit 0 ;;
+            *:0) return 0 ;;
             *) warn "Нет такого пункта: $choice (0-$max)" ;;
         esac
-        if [ -t 0 ] || [ "$READ_FD" = "3" ]; then
-            ask "Enter — вернуться в меню…"
-            read -r _ <&$READ_FD || true
-        fi
+        pause_menu
+    done
+}
+
+menu() {
+    CURRENT_ROWS=("${MENU_ROWS[@]}")
+    CURRENT_TITLE="StackSentry — панель управления"
+    local max
+    max="$(menu_max)"
+    while true; do
+        clear_screen
+        draw_menu "$(menu_status_line)"
+        ask "Выберите раздел [0-$max]: "
+        local choice=""
+        read -r choice <&$READ_FD || choice=""
+        case "$choice" in q|Q|"") continue ;; esac
+        case "$choice" in
+            1) submenu diag "Диагностика и обслуживание" ;;
+            2) submenu tg "Telegram и уведомления" ;;
+            3) submenu panel "Панель и доступы" ;;
+            4) submenu limits "Пороги и алерты" ;;
+            5) submenu web "Mini App и терминал" ;;
+            6) submenu maint "Обслуживание и прочее" ;;
+            0) exit 0 ;;
+            *) warn "Нет такого раздела: $choice (0-$max)" ;;
+        esac
     done
 }
 
@@ -871,6 +1127,8 @@ ${BOLD}stacksentry-menu${RESET} — панель управления StackSentr
   sudo stacksentry-menu apt-logs [N]        журнал фоновых apt-обновлений
   sudo stacksentry-menu totp               TOTP-секрет и otpauth (только root)
   sudo stacksentry-menu webapp             статус Mini App и адрес для /setdomain
+  sudo stacksentry-menu terminal           статус терминала и root-сессии
+  sudo stacksentry-menu terminal-root on|off  включить/выключить root-сессию терминала
   sudo stacksentry-menu logs [N]            журнал бота (по умолчанию 50 строк)
   sudo stacksentry-menu update-check        проверить обновления StackSentry
   sudo stacksentry-menu update              обновить бота с GitHub
@@ -892,6 +1150,8 @@ ${BOLD}English${RESET}
   sudo stacksentry-menu apt-logs [N]        log of background apt upgrades
   sudo stacksentry-menu totp               TOTP secret and otpauth (root only)
   sudo stacksentry-menu webapp             Mini App status and /setdomain address
+  sudo stacksentry-menu terminal           terminal and root session status
+  sudo stacksentry-menu terminal-root on|off  enable/disable the terminal root session
   sudo stacksentry-menu update-check        check for StackSentry updates
   sudo stacksentry-menu update              update the bot from GitHub
   sudo stacksentry-menu uninstall [--keep-state]  remove the bot (full cleanup by default)
@@ -913,6 +1173,8 @@ case "${1:-}" in
     apt-logs) cmd_apt_logs "${2:-80}" ;;
     totp) cmd_totp ;;
     webapp|mini-app|miniapp) cmd_webapp ;;
+    terminal|term) cmd_terminal ;;
+    terminal-root) cmd_terminal_root "${2:-}" ;;
     logs) cmd_logs "${2:-50}" ;;
     update) cmd_update ;;
     update-check|check-updates) cmd_update_check ;;

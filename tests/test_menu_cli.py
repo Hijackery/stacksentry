@@ -163,11 +163,11 @@ def test_check_masks_secret_values() -> None:
 
 
 def test_interactive_menu_is_framed_and_rejects_bad_choice() -> None:
-    """Меню рисуется в рамке, группирует пункты и ругается на неверный номер."""
+    """Главное меню — разделы, подменю — настройки, неверный номер ругается."""
     env = dict(os.environ, NO_COLOR="1")
     result = subprocess.run(
         ["bash", str(MENU)],
-        input="99\n0\n",
+        input="99\n1\n99\n0\n6\n99\n0\n0\n",
         capture_output=True,
         text=True,
         timeout=30,
@@ -177,17 +177,76 @@ def test_interactive_menu_is_framed_and_rejects_bad_choice() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "╔" in result.stdout and "╚" in result.stdout
+    assert "Диагностика и обслуживание" in result.stdout
     assert "Показать настройки" in result.stdout
     assert "Перезапустить ядро панели" in result.stdout
+    assert "Нет такого раздела: 99" in result.stdout
     assert "Нет такого пункта: 99" in result.stdout
 
 
-def test_menu_lists_every_item_number() -> None:
-    """Номера пунктов идут подряд 0..N без пропусков и повторов."""
+def test_menu_has_submenus_for_bot_settings() -> None:
+    """Настройки бота разложены по подменю, а не одним плоским списком."""
     text = MENU.read_text(encoding="utf-8")
-    rows = re.findall(r'^\s*"(\d+)\|', text, flags=re.MULTILINE)
-    numbers = sorted(int(n) for n in rows)
-    assert numbers == list(range(len(numbers)))
+    names = ("SUB_DIAG", "SUB_TG", "SUB_PANEL", "SUB_LIMITS", "SUB_WEB", "SUB_MAINT")
+    for name in names:
+        assert f"{name}=(" in text, name
+    assert "2) submenu tg" in text
+    assert "5) submenu web" in text
+    # Новые маршруты алертов доступны из подменю Telegram.
+    assert "menu_edit_key ALERT_DIGEST_CHAT_ID" in text
+    assert "menu_edit_key ALERT_REPEAT_MINUTES" in text
+    # Root-сессия терминала включается из терминала VPS.
+    assert "cmd_terminal_root on" in text
+    assert "cmd_terminal_root off" in text
+
+
+def test_menu_lists_every_item_number() -> None:
+    """В главном меню и каждом подменю номера идут подряд 0..N."""
+    text = MENU.read_text(encoding="utf-8")
+    blocks = re.findall(
+        r"^(?:MENU_ROWS|SUB_[A-Z]+)=\((.*?)^\)",
+        text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert not blocks or all(blocks)
+    assert len(blocks) >= 6
+    for block in blocks:
+        rows = re.findall(r'^\s*"(\d+)\|', block, flags=re.MULTILINE)
+        numbers = sorted(int(n) for n in rows)
+        assert numbers == list(range(len(numbers)))
+
+
+def test_menu_terminal_command_and_root_validation(tmp_path: Path) -> None:
+    """Команда terminal показывает статус терминала, terminal-root требует root."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("LANGUAGE=ru\n", encoding="utf-8")
+    result = _run("terminal", env_file=env_file)
+    assert result.returncode == 0, result.stderr
+    assert "Терминал" in result.stdout
+    if os.geteuid() != 0:
+        denied = _run("terminal-root", "on")
+        assert denied.returncode != 0
+        assert "Нужен root" in denied.stderr
+
+
+def test_menu_checks_new_alert_routing_values() -> None:
+    for key, value in (
+        ("ALERT_DIGEST_CHAT_ID", "-1001234567890"),
+        ("ALERT_INCIDENT_TOPIC_ID", "42"),
+        ("ALERT_REPEAT_MINUTES", "30"),
+        ("ALERT_QUIET_START", "23:00"),
+        ("ALERT_NOTIFY_RECOVERY", "0"),
+    ):
+        result = _run("check", key, value)
+        assert result.returncode == 0, result.stderr
+    for key, value in (
+        ("ALERT_DIGEST_CHAT_ID", "chat"),
+        ("ALERT_INCIDENT_TOPIC_ID", "-1"),
+        ("ALERT_QUIET_START", "25:99"),
+        ("ALERT_NOTIFY_RECOVERY", "2"),
+    ):
+        result = _run("check", key, value)
+        assert result.returncode != 0, key
 
 
 def test_menu_version_reads_package_version(tmp_path: Path) -> None:
