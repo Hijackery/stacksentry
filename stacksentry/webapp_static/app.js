@@ -211,6 +211,8 @@
     "Обновить данные": "Refresh data", "Обновить": "Refresh",
     "Повторить": "Retry", "Открыть отдельно": "Open separately",
     "Терминал сервера": "Server terminal", "Нужен вход": "Sign in required",
+    "Терминал не настроен": "Terminal is not configured",
+    "Установите терминал отдельной командой и перезапустите Mini App.": "Install the terminal with the command below and restart the Mini App.",
     "Подтвердите вход": "Confirm sign in", "Войти": "Sign in",
     "Поиск по разделам, службам и подпискам": "Search sections, services and subscriptions",
     "Выберите сервис": "Choose a service", "Журнал": "Journal",
@@ -2655,9 +2657,12 @@
       if (terminalView.dataset.mode !== "empty") {
         terminalView.dataset.mode = "empty";
         terminalView.innerHTML = emptyState(
-          "Терминал не настроен",
-          "Установите терминал отдельной командой и перезапустите Mini App.",
-          '<p class="hint"><code>sudo bash install.sh --terminal --root-terminal</code></p>',
+          t("Терминал не настроен", "Terminal is not configured"),
+          t(
+            "Установите терминал отдельной командой и перезапустите Mini App.",
+            "Install the terminal with the command below and restart the Mini App.",
+          ),
+          '<p class="hint"><code>sudo stacksentry-menu terminal</code></p>',
         );
       }
       return;
@@ -3283,10 +3288,7 @@
       if (build) build.textContent = state.version ? `v${state.version}` : "";
       state.terminalOrigin = meta.terminal_origin || "";
       state.diagnostics = meta.diagnostics || null;
-      state.tabs = state.terminalOrigin
-        ? [...BASE_TABS, ["terminal", "Терминал"]]
-        : BASE_TABS.slice();
-      if (state.active === "terminal" && !state.terminalOrigin) state.active = "overview";
+      state.tabs = [...BASE_TABS, ["terminal", "Терминал"]];
       syncTabHash();
       renderTabs();
     } catch (_) {
