@@ -16,6 +16,7 @@ from ..totp import ReplayGuard, totp_code, verify_totp
 
 __all__ = [
     "AuthError",
+    "CodeChallengeStore",
     "RateLimiter",
     "ReplayGuard",
     "Ticket",
@@ -175,6 +176,54 @@ class TicketStore:
         if len(self._used) < 256:
             return
         self._used = {key: exp for key, exp in self._used.items() if exp > now}
+
+
+class CodeChallengeStore:
+    """Одноразовые коды, доставленные в Telegram вместо токена из env."""
+
+    def __init__(self, ttl: float = 120.0, cooldown: float = 60.0) -> None:
+        self.ttl = ttl
+        self.cooldown = cooldown
+        self._pending: dict[str, float] = {}
+        self._issued: dict[str, float] = {}
+
+    def allow(self, key: str, *, now: float | None = None) -> bool:
+        moment = time.time() if now is None else now
+        last = self._issued.get(key, 0.0)
+        return moment - last >= self.cooldown
+
+    @staticmethod
+    def _digest(code: str) -> str:
+        digits = "".join(char for char in code if char.isdigit())
+        return hashlib.sha256(digits.encode()).hexdigest()
+
+    def issue(self, key: str, *, now: float | None = None) -> str:
+        moment = time.time() if now is None else now
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        self._pending[self._digest(code)] = moment + self.ttl
+        self._issued[key] = moment
+        if len(self._pending) > 256:
+            self._pending = {
+                item: exp for item, exp in self._pending.items() if exp > moment
+            }
+        return code
+
+    def cancel(self, key: str, code: str) -> None:
+        """Возвращает попытку, если код не удалось доставить."""
+        self._pending.pop(self._digest(code), None)
+        self._issued.pop(key, None)
+
+    def verify(self, code: str, *, now: float | None = None) -> bool:
+        normalized = "".join(char for char in code if char.isdigit())
+        if len(normalized) != 6:
+            raise AuthError("код неверен")
+        expires_at = self._pending.pop(self._digest(normalized), None)
+        if expires_at is None:
+            raise AuthError("код не запрошен или уже использован")
+        moment = time.time() if now is None else now
+        if expires_at < moment:
+            raise AuthError("код истёк — запросите новый")
+        return True
 
 
 class RateLimiter:

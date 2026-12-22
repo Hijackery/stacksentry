@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from .alerts import Finding
 from .hints import panel_token_hint
-from .i18n import get_language
+from .i18n import get_language, localize, tr
 from .inventory import Detected
 from .models import (
     InboundSummary,
@@ -168,10 +168,13 @@ def render_stack(
 ) -> str:
     """Что найдено на сервере и что из этого реально наблюдается."""
     if not detected:
-        return (
+        return tr(
             "\n🧩 <b>Стек сервера</b>\n"
             "Панели и VPN-службы не найдены. Проверьте, что они установлены, "
-            "или добавьте службы вручную: <code>sudo stacksentry-menu</code>."
+            "или добавьте службы вручную: <code>sudo stacksentry-menu</code>.",
+            "\n🧩 <b>Server stack</b>\n"
+            "No panels or VPN services found. Check that they are installed "
+            "or add services manually: <code>sudo stacksentry-menu</code>.",
         )
     active = {item.name: item.active for item in services}
     lines = [
@@ -185,7 +188,7 @@ def render_stack(
         items = [item for item in detected if item.item.kind == kind]
         if not items:
             continue
-        lines += ["", f"<b>{title}</b>"]
+        lines += ["", f"<b>{localize(title)}</b>"]
         for found in items:
             unit = found.unit
             if unit:
@@ -649,31 +652,67 @@ def _render_help_en(is_admin: bool) -> str:
         "🪪 <b>Subscriptions</b> — expiry and traffic limits.",
         "📈 <b>History</b> — CPU/RAM/disk for 24 hours, 7 or 30 days.",
         "📜 <b>Journal</b> — service logs, errors and text search.",
+        "🧩 <b>Server stack</b> — detected panels, VPN, proxies and services.",
         "🗂 <b>Audit</b> — administrator actions and denied attempts.",
-        "📱 <b>Mini App</b> — overview, server, services, panel, traffic, "
-        "subscriptions, history, terminal and help.",
+        "🔔 <b>Alerts</b> — rules, queue, snooze and false positives.",
+        "🩺 <b>Diagnostics</b> — checks, Mini App and terminal sessions.",
+        "📱 <b>Mini App</b> — Overview, Server, Services, Panel, Traffic, "
+        "Subscriptions, History, Maintenance, Diagnostics, Audit, Alerts, "
+        "Terminal and Help. Mouse wheel scrolls the section tabs on desktop.",
+        "",
+        "🌐 <b>Panels</b>: 3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, "
+        "S-UI, Hiddify, Outline. Type and keys: <code>sudo stacksentry-menu</code> "
+        "(items 8–12). Core restart: 3X-UI, Marzban, Marzneshin, PasarGuard, S-UI.",
+        "",
+        "🖥 <b>OS and packages</b>: systemd, OpenRC, SysV; apt, dnf, yum, zypper, "
+        "pacman, apk, xbps, emerge, eopkg, pkg.",
         "",
         "🛠 <b>Maintenance</b> (administrator only)",
-        "• Update package lists and the system.",
+        "• Update package lists and the system with the native commands.",
+        "• Phased and release upgrades are available on APT/Ubuntu only.",
         "• Restart the panel core when supported by the panel API.",
-        "• Reboot with confirmation. Long actions run in the background.",
-        "• StackSentry updates: ❓ Help → 🔄 Check for updates.",
+        "• Reboot with confirmation, in background; after a new kernel the bot "
+        "reminds you to reboot.",
+        "• StackSentry updates: ❓ Help → 🔄 Check for updates, or the Help "
+        "section in the Mini App.",
+        "• Examples: <code>/run os_logs</code>, <code>/run failed_units</code>, "
+        "<code>/run sockets</code>.",
         "",
         "💻 <b>Server command</b>",
-        "Send a whitelisted command or <code>/run df -h</code>. "
-        "Only safe commands from <code>COMMAND_ALLOWLIST</code>, without a shell.",
+        "Send a command or <code>/run df -h</code>. Only safe commands from "
+        "<code>COMMAND_ALLOWLIST</code>, without a shell. List: <code>/run</code>. "
+        "Command messages are deleted automatically to keep the chat clean. "
+        "Log output has «200 more lines» and «Errors only» buttons.",
+        "",
+        "📈 <b>What the numbers mean</b>",
+        "CPU, RAM and Disk are percentages: 🟢 normal, 🟡 near the limit, 🔴 bad. "
+        "Load is the task queue; above the core count the server is lagging. "
+        "«Server time» is the host clock, not your phone clock.",
         "",
         "🔐 <b>Security</b>",
-        "• Commands and buttons work only in the administrator private chat.",
-        "• 2FA (TOTP) is optional for Mini App login and dangerous actions.",
-        "• The terminal uses a separate TOTP for every session.",
-        "• Confirmation tokens, audit log and secret masking are built in.",
+        "• Commands and buttons work only in the admin private chat.",
+        "• 2FA (TOTP) is optional for Mini App login and dangerous actions. "
+        "QR and secret: <code>sudo stacksentry-menu totp</code>.",
+        "• Terminal: TOTP plus a free Telegram code (or terminal.env token). "
+        "Mini App sessions get root access; on phones an on-screen keyboard "
+        "provides arrows and special characters.",
+        "• Backup in Mini App Maintenance: password encryption, dry-run check, "
+        "delivery to file, clipboard, screen, Telegram or S3.",
+        "• Confirmation tokens, audit log, one-time codes and secret masking.",
+        "• Separate service user with a narrow sudoers rule.",
+        "",
+        "⚙️ <b>Settings</b> — <code>sudo stacksentry-menu</code>: panel type "
+        "and URL, token or login/password, webBasePath, thresholds, services, "
+        "logs, restart, update and removal. Arrow keys ↑/↓ navigate the menu.",
         "",
         "🩺 <b>Troubleshooting</b>",
         "1. Read the bot message: it contains the reason.",
         "2. /services → Restart → Journal.",
         "3. /stack shows what the bot actually found.",
-        "4. Logs: <code>journalctl -u stacksentry-bot -n 50</code>.",
+        "4. «Panel» — API, <code>PANEL_TYPE</code>, URL and token/login. "
+        "For 3X-UI use <code>node-sync</code>/<code>admin</code> scope, and "
+        "<code>PANEL_BASE_PATH</code> is the panel URL field, not <code>/panel</code>.",
+        "5. Logs: <code>journalctl -u stacksentry-bot -n 50</code>.",
         "",
         "📚 <b>Documentation</b> — github.com/Hijackery/stacksentry/tree/main/docs",
     ]
@@ -689,28 +728,41 @@ def render_command_help(allowlist: tuple[str, ...]) -> str:
     """Список безопасных команд с описаниями, сгруппированный по темам."""
     if not allowlist:
         return (
-            "💻 <b>Команда на сервер</b>\n\n"
-            "Список команд пуст — выполнение отключено "
-            "(<code>COMMAND_ALLOWLIST</code>)."
+            tr("💻 <b>Команда на сервер</b>", "💻 <b>Server command</b>")
+            + "\n\n"
+            + tr(
+                "Список команд пуст — выполнение отключено "
+                "(<code>COMMAND_ALLOWLIST</code>).",
+                "The command list is empty — execution is disabled "
+                "(<code>COMMAND_ALLOWLIST</code>).",
+            )
         )
-    grouped: dict[str, list[str]] = {group: [] for group in _COMMAND_GROUPS}
+    grouped: dict[str, list[str]] = {localize(group): [] for group in _COMMAND_GROUPS}
     for command in allowlist:
         group, description = COMMAND_HELP.get(command, ("Прочее", "без описания"))
-        grouped.setdefault(group, []).append(
-            f"• <code>/run {esc(command)}</code> — {esc(description)}"
+        grouped.setdefault(localize(group), []).append(
+            f"• <code>/run {esc(command)}</code> — {esc(localize(description))}"
         )
     lines = [
-        "💻 <b>Команда на сервер</b>",
-        "Пришлите команду сообщением в любом разделе или "
-        "<code>/run &lt;команда&gt;</code>. Всё только читает, shell недоступен.",
-        "У логов (os_logs, xui_logs, kernel_logs, dmesg) под выводом есть "
-        "кнопки «Ещё 200 строк» и «Только ошибки».",
+        tr("💻 <b>Команда на сервер</b>", "💻 <b>Server command</b>"),
+        tr(
+            "Пришлите команду сообщением в любом разделе или "
+            "<code>/run &lt;команда&gt;</code>. Всё только читает, shell недоступен.",
+            "Send a command in any section or use "
+            "<code>/run &lt;command&gt;</code>. Read-only, no shell access.",
+        ),
+        tr(
+            "У логов (os_logs, xui_logs, kernel_logs, dmesg) под выводом есть "
+            "кнопки «Ещё 200 строк» и «Только ошибки».",
+            "For logs (os_logs, xui_logs, kernel_logs, dmesg) the output has "
+            "buttons «200 more lines» and «Errors only».",
+        ),
     ]
     for group in _COMMAND_GROUPS:
-        items = grouped.get(group) or []
+        items = grouped.get(localize(group)) or []
         if not items:
             continue
-        lines += ["", f"<b>{group}</b>"]
+        lines += ["", f"<b>{localize(group)}</b>"]
         lines += items
     return "\n".join(lines)
 
@@ -730,7 +782,9 @@ def render_help(
         if package_manager is not None
         else ("apt" if settings is None else "")
     )
-    pm_title = PACKAGE_MANAGER_TITLES.get(pm, "пакетный менеджер")
+    pm_title = localize(
+        PACKAGE_MANAGER_TITLES.get(pm, tr("пакетный менеджер", "package manager"))
+    )
     pm_commands = {
         "apt": ("apt update", "apt full-upgrade"),
         "dnf": ("dnf makecache", "dnf upgrade"),
@@ -773,20 +827,19 @@ def render_help(
         "📈 <b>История</b> — средние CPU/RAM/диска за сутки.",
         "📜 <b>Журнал</b> — вывод службы, «только ошибки», ещё 200 строк.",
         "🗂 <b>Аудит</b> — кто что делал и какие попытки отклонены.",
-        "📱 <b>Mini App</b> — Обзор, Службы, Панель, Трафик, Подписки, История, "
-        "Терминал и Помощь.",
+        "🔔 <b>Алерты</b> — правила, очередь, паузы и ложные срабатывания.",
+        "🩺 <b>Диагностика</b> — проверки, сессии Mini App и терминала.",
+        "📱 <b>Mini App</b> — Обзор, Сервер, Службы, Панель, Трафик, Подписки, "
+        "История, Обслуживание, Диагностика, Аудит, Алерты, Терминал, Помощь.",
         "",
-        "🌐 <b>Панели</b>",
-        "3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline. "
-        "Доступ — токен, логин/пароль или секретный путь.",
-        "Тип и ключи: <code>sudo stacksentry-menu</code> (пункты 8–12).",
-        "Рестарт ядра: 3X-UI, Marzban, Marzneshin, PasarGuard, S-UI; у остальных — "
-        "через «Сервисы».",
+        "🌐 <b>Панели</b>: 3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, "
+        "S-UI, Hiddify, Outline. Тип и ключи: <code>sudo stacksentry-menu</code> "
+        "(пункты 8–12). Рестарт ядра — у 3X-UI, Marzban, Marzneshin, PasarGuard, "
+        "S-UI; иначе через «Сервисы».",
         "",
-        "🖥 <b>ОС и пакеты</b>",
-        "systemd, OpenRC, SysV; apt, dnf, yum, zypper, pacman, apk, xbps, emerge, "
-        "eopkg, pkg.",
-        f"На этом сервере: <b>{esc(pm_title)}</b>.",
+        "🖥 <b>ОС и пакеты</b>: systemd, OpenRC, SysV; apt, dnf, yum, zypper, "
+        "pacman, apk, xbps, emerge, eopkg, pkg. Здесь: "
+        f"<b>{esc(pm_title)}</b>.",
         "",
         "🛠 <b>Обслуживание</b> (только администратор)",
         f"• <b>Обновить список пакетов</b> — <code>{esc(update_cmd)}</code>.",
@@ -798,11 +851,10 @@ def render_help(
             if restart_ok
             else "для этой панели недоступен; используйте «Сервисы»."
         ),
-        "• Перезагрузка — с подтверждением. Всё идёт в фоне, отчёт придёт сам; "
-        "после нового ядра бот напомнит перезагрузиться.",
+        "• Перезагрузка — с подтверждением, в фоне; после нового ядра бот "
+        "напомнит перезагрузиться.",
         "• Обновления StackSentry: «❓ Помощь» → «🔄 Проверить обновления» "
-        "или раздел «Помощь» в Mini App; при наличии — кнопка «⬆️ Обновить» "
-        "(подтверждение + свежий TOTP).",
+        "или раздел «Помощь» в Mini App.",
         "Примеры: <code>/run os_logs</code>, <code>/run failed_units</code>, "
         "<code>/run sockets</code>.",
         "",
@@ -811,32 +863,32 @@ def render_help(
         "<code>COMMAND_ALLOWLIST</code>, без shell. Список: <code>/run</code>.",
         "",
         "📈 <b>Что значат цифры</b>",
-        "CPU, RAM, Диск — проценты: 🟢 норма, 🟡 близко к пределу, 🔴 плохо. Load — "
-        "очередь задач; больше числа ядер — сервер не успевает. «Время сервера» — "
-        "пояс самого сервера, не телефона.",
+        "CPU, RAM, Диск — проценты: 🟢 норма, 🟡 близко к пределу, 🔴 плохо. "
+        "Load выше числа ядер — сервер не успевает. «Время сервера» — время хоста.",
         "",
         "🔐 <b>Безопасность</b>",
         "• Команды и кнопки — только в личном чате администратора.",
-        "• 2FA (TOTP) — опционально. Если включена при установке: вход в Mini App "
-        "и опасные действия в боте требуют код; при генерации показываются QR и "
-        "секрет. Если выключена — TOTP не запрашивается нигде. Настроить или "
-        "посмотреть QR: <code>sudo stacksentry-menu totp</code>.",
-        "• Терминал (если включён) — отдельный TOTP на каждую сессию.",
+        "• 2FA (TOTP) — опционально: при включении код нужен для входа в Mini App "
+        "и опасных действий. QR и секрет: <code>sudo stacksentry-menu totp</code>.",
+        "• Терминал — вход по TOTP и коду в Telegram (или токену terminal.env). "
+        "Из Mini App — root-доступ; на телефоне — экранная клавиатура со "
+        "стрелками и спецсимволами.",
+        "• Бэкап в «Обслуживании» Mini App: шифрование паролем, dry-run перед "
+        "восстановлением, файл/буфер/экран/Telegram/S3.",
         "• Подтверждение, одноразовый токен, аудит, маскирование секретов.",
         "• Отдельный пользователь, привилегии — через узкий sudoers-список.",
         "",
-        "⚙️ <b>Настройки</b> — <code>sudo stacksentry-menu</code>: тип и адрес "
-        "панели, токен или логин/пароль, webBasePath, пороги, службы, логи, "
-        "рестарт, обновление, удаление.",
-        "Пункт «Что найдено на сервере» покажет ОС, панели и VPN-стек.",
+        "⚙️ <b>Настройки</b> — <code>sudo stacksentry-menu</code>: тип/адрес "
+        "панели, токен, webBasePath, пороги, службы, логи, рестарт, обновление, "
+        "удаление. Меню ходит стрелками ↑/↓.",
         "",
         "🩺 <b>Если что-то не работает</b>",
         "1. Прочитайте сообщение бота — там причина.",
         "2. <code>/services</code> → «Рестарт» → «Журнал».",
         "3. <code>/stack</code> — что бот реально нашёл.",
-        "4. «Панель» — API, <code>PANEL_TYPE</code>, адрес и токен/логин. Для 3X-UI "
-        "нужен scope <code>node-sync</code>/<code>admin</code>, а "
-        "<code>PANEL_BASE_PATH</code> — «URL панели», не <code>/panel</code>.",
+        "4. «Панель» — API, <code>PANEL_TYPE</code>, адрес и токен. Для 3X-UI нужен "
+        "scope <code>node-sync</code>, <code>PANEL_BASE_PATH</code> — не "
+        "<code>/panel</code>.",
         "5. Журнал: <code>journalctl -u stacksentry-bot -n 50</code>.",
         "",
         "📚 <b>Документация</b> — github.com/Hijackery/stacksentry/tree/main/docs",

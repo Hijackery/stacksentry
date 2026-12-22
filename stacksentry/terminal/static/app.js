@@ -10,19 +10,26 @@
   const tokenEl = $("token");
   const rootEl = $("root");
   const rootRow = $("root-row");
-  const tokenRow = $("token-row");
+  const challengeDetails = $("challenge-details");
+  const challengeEl = $("challenge");
+  const sendChallengeBtn = $("send-challenge");
+  const tokenDetails = $("token-details");
   const modeEl = $("mode");
   const connEl = $("conn");
   const setupEl = $("setup");
   const setupQr = $("setup-qr");
   const setupSecret = $("setup-secret");
+  const keysEl = $("virtual-keys");
+  const keyToggle = $("keyboard-toggle");
 
   // initData приходит из Telegram (hash) или от родительского Mini App через
   // postMessage. В URL его не оставляем — это одноразовый админ-креденшел.
   const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
   let initData = hash.get("tgWebAppData") || "";
+  let fromMiniApp = Boolean(initData);
   if (initData) {
-    tokenRow.hidden = true;
+    tokenDetails.hidden = true;
+    challengeDetails.hidden = true;
     history.replaceState(null, "", location.pathname + location.search);
   }
   let parentOrigins = null;
@@ -46,7 +53,10 @@
     if (!originAllowed(event.origin)) return;
     initData = String(event.data.initData || "").slice(0, 8192);
     if (initData) {
-      tokenRow.hidden = true;
+      fromMiniApp = true;
+      tokenDetails.hidden = true;
+      challengeDetails.hidden = true;
+      applyRootDefault();
       loadSetup();
     }
   }
@@ -64,6 +74,16 @@
   let term = null;
   let fit = null;
   let rootSession = false;
+  let rootAllowed = false;
+  const modifiers = { ctrl: false, alt: false };
+
+  function applyRootDefault() {
+    if (rootAllowed && fromMiniApp) rootEl.checked = true;
+  }
+
+  function sendData(data) {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
+  }
 
   function setError(text) {
     errorEl.textContent = text || "";
@@ -101,7 +121,11 @@
         ? data.parent_origins.map((item) => String(item))
         : [];
       while (pendingMessages.length) acceptMessage(pendingMessages.shift());
-      if (data.root) rootRow.hidden = false;
+      if (data.root) {
+        rootAllowed = true;
+        rootRow.hidden = false;
+        applyRootDefault();
+      }
       if (data.setup) await loadSetup();
     } catch (_) {
       /* health не критичен */
@@ -140,9 +164,7 @@
         fit = new window.FitAddon.FitAddon();
         term.loadAddon(fit);
         term.open($("terminal"));
-        term.onData((data) => {
-          if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
-        });
+        term.onData(sendData);
         term.onResize(sendResize);
       }
       login.hidden = true;
@@ -157,6 +179,66 @@
     }
   }
 
+  function resetModifiers() {
+    modifiers.ctrl = false;
+    modifiers.alt = false;
+    keysEl.querySelectorAll("[data-mod]").forEach((button) => {
+      button.classList.remove("active");
+      button.setAttribute("aria-pressed", "false");
+    });
+  }
+
+  function toggleKeyboard(show) {
+    const visible = show === undefined ? keysEl.hidden : show;
+    keysEl.hidden = !visible;
+    keyToggle.setAttribute("aria-expanded", String(visible));
+    keyToggle.classList.toggle("active", visible);
+    if (!visible) resetModifiers();
+    if (fit && term) {
+      requestAnimationFrame(() => {
+        fit.fit();
+        sendResize();
+      });
+    }
+  }
+
+  function keyPayload(button) {
+    const char = button.dataset.char;
+    if (char === undefined) return button.dataset.seq || "";
+    if (modifiers.ctrl) {
+      const code = char.toUpperCase().charCodeAt(0);
+      if (code >= 64 && code <= 95) return String.fromCharCode(code - 64);
+    }
+    if (modifiers.alt) return "\x1b" + char;
+    return char;
+  }
+
+  function pressKey(button) {
+    const mod = button.dataset.mod;
+    if (mod) {
+      modifiers[mod] = !modifiers[mod];
+      button.classList.toggle("active", modifiers[mod]);
+      button.setAttribute("aria-pressed", String(modifiers[mod]));
+      return;
+    }
+    const payload = keyPayload(button);
+    if (payload) sendData(payload);
+    if (modifiers.ctrl || modifiers.alt) resetModifiers();
+  }
+
+  keysEl.addEventListener("pointerdown", (event) => {
+    const button = event.target.closest("button");
+    if (!button || !keysEl.contains(button)) return;
+    event.preventDefault();
+    pressKey(button);
+  });
+  keysEl.addEventListener("click", (event) => {
+    if (event.detail !== 0) return;
+    const button = event.target.closest("button");
+    if (button) pressKey(button);
+  });
+  keyToggle.addEventListener("click", () => toggleKeyboard());
+
   function stopTerminal(text) {
     if (socket) {
       socket.onclose = null;
@@ -165,6 +247,7 @@
     }
     wrap.hidden = true;
     login.hidden = false;
+    toggleKeyboard(false);
     setConnected(false, text || "отключено");
     connectBtn.disabled = false;
   }
@@ -184,6 +267,7 @@
         body: JSON.stringify({
           initData,
           token: initData ? "" : tokenEl.value.trim(),
+          challenge: initData ? "" : challengeEl.value.replace(/\D/g, ""),
           totp,
           root: !rootRow.hidden && rootEl.checked,
         }),
@@ -220,6 +304,23 @@
       connectBtn.disabled = false;
     }
   }
+
+  sendChallengeBtn.addEventListener("click", async () => {
+    setError("");
+    sendChallengeBtn.disabled = true;
+    try {
+      const response = await fetch("/api/challenge", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Не удалось отправить код.");
+      challengeEl.value = "";
+      challengeEl.placeholder = `Код отправлен, живёт ${data.expires_in || 120} с`;
+      challengeEl.focus();
+    } catch (error) {
+      setError(error.message || "Не удалось отправить код.");
+    } finally {
+      sendChallengeBtn.disabled = false;
+    }
+  });
 
   connectBtn.addEventListener("click", connect);
   totpEl.addEventListener("keydown", (event) => {

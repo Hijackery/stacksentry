@@ -169,6 +169,14 @@ async def _safe_edit(
         logger.warning("Не удалось обновить статус: %s", exc)
 
 
+async def _delete_user_message(message: Message) -> None:
+    """Удаляет команду пользователя, чтобы она не засоряла чат."""
+    try:
+        await message.delete()
+    except TelegramError as exc:
+        logger.debug("Не удалось удалить команду: %s", exc)
+
+
 def _alert_actions(
     findings: list[Finding], settings: Settings
 ) -> list[InlineKeyboardButton]:

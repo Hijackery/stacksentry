@@ -76,6 +76,7 @@ from .app_utils import (
 )
 from .app_utils import (
     _chat_id,
+    _delete_user_message,
     _message_of,
     _safe_edit,
     _safe_endpoint,
@@ -156,20 +157,31 @@ class MonitorBot(CommandMixin, JobsMixin):
 
     def _maintenance_text(self) -> str:
         """Текст обслуживания: честно про пакетный менеджер этого сервера."""
-        base = (
+        base = tr(
             "🛠 <b>Обслуживание</b>\n\n"
-            "Все действия требуют подтверждения и пишутся в журнал."
+            "Все действия требуют подтверждения и пишутся в журнал.",
+            "🛠 <b>Maintenance</b>\n\n"
+            "All actions require confirmation and are written to the audit log.",
         )
         pm = self.platform.package_manager
         if not pm or pm == "apt":
             return base
-        title = ui.PACKAGE_MANAGER_TITLES.get(pm, pm)
+        title = ui.localize(ui.PACKAGE_MANAGER_TITLES.get(pm, pm))
         return (
-            "🛠 <b>Обслуживание</b>\n\n"
-            f"Пакетный менеджер: <b>{ui.esc(title)}</b>.\n"
-            "Обновление индексов и системы выполняется его штатными командами. "
-            "Phased- и релиз-обновления доступны только на APT.\n\n"
-            "Все действия требуют подтверждения и пишутся в журнал."
+            tr("🛠 <b>Обслуживание</b>", "🛠 <b>Maintenance</b>")
+            + "\n\n"
+            + tr("Пакетный менеджер: <b>", "Package manager: <b>")
+            + f"{ui.esc(title)}</b>.\n"
+            + tr(
+                "Обновление индексов и системы выполняется его штатными командами. "
+                "Phased- и релиз-обновления доступны только на APT.\n\n",
+                "Index and system updates use its standard commands. "
+                "Phased and release upgrades are available on APT only.\n\n",
+            )
+            + tr(
+                "Все действия требуют подтверждения и пишутся в журнал.",
+                "All actions require confirmation and are written to the audit log.",
+            )
         )
 
     def _build(self) -> BotApplication:
@@ -1377,6 +1389,7 @@ class MonitorBot(CommandMixin, JobsMixin):
         allowed = self.settings.command_allowlist
         if command in allowed:
             await self._request_command(message, user.id, command)
+            await _delete_user_message(message)
         elif awaiting:
             listed = ", ".join(allowed) or "пусто"
             await self._reply_screen(
@@ -1385,6 +1398,7 @@ class MonitorBot(CommandMixin, JobsMixin):
                 f"Разрешено: <code>{ui.esc(listed)}</code>",
                 markup=self._main_menu(True),
             )
+            await _delete_user_message(message)
 
     async def _prompt_log_search(self, callback: CallbackQuery, unit: str) -> None:
         if not self.is_admin(callback.from_user.id):

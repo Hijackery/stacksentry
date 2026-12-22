@@ -45,54 +45,77 @@ repeat_char() {
 }
 
 # Пункты меню: g|заголовок группы, s|разделитель, ЧИСЛО|подпись.
+# Верхний уровень — короткий список разделов; внутри каждого раздела свои
+# номера — те же действия, что и в CLI (stacksentry-menu <команда>).
 MENU_ROWS=(
-    "g|Диагностика"
+    "1|Диагностика: состояние, настройки, журнал"
+    "2|Telegram: токен, администраторы, алерты"
+    "3|Панель: тип, адрес, доступы, TLS"
+    "4|Пороги и алерты"
+    "5|Обслуживание: службы, логи, рестарт"
+    "6|Безопасность и доступ"
+    "7|Язык интерфейса бота и Mini App (ru/en)"
+    "8|Удалить бота"
+    "0|Выход"
+)
+
+DIAG_ROWS=(
     "1|Состояние службы и последние ошибки"
     "2|Показать настройки (секреты замаскированы)"
     "3|Журнал бота (последние 50 строк)"
     "4|Что найдено на сервере (ОС, панели, VPN)"
-    "s|"
-    "g|Telegram"
+    "0|Назад"
+)
+
+TELEGRAM_ROWS=(
     "5|Токен бота (@BotFather)"
     "6|ID администраторов"
     "7|Чат для алертов"
-    "s|"
-    "g|Панель"
+    "0|Назад"
+)
+
+PANEL_ROWS=(
     "8|Тип панели (3x-ui/marzban/marzneshin/pasarguard/remnawave/s-ui/hiddify/outline)"
     "9|Адрес панели (PANEL_URL)"
     "10|Путь панели / webBasePath"
     "11|API-токен панели"
     "12|Логин и пароль (Marzban)"
     "13|Проверка TLS и CA-сертификат"
-    "s|"
-    "g|Пороги и алерты"
+    "0|Назад"
+)
+
+ALERT_ROWS=(
     "14|Загрузка CPU (предупреждение/критично)"
     "15|Память (предупреждение/критично)"
     "16|Диск (предупреждение/критично)"
     "17|Гистерезис и кулдаун"
     "18|За сколько дней предупреждать о подписке"
-    "s|"
-    "g|Обслуживание"
+    "0|Назад"
+)
+
+SERVICE_ROWS=(
     "19|Службы под наблюдением"
     "20|Уровень логирования"
     "21|Изменить любой ключ по имени"
     "22|Перезапустить бота"
     "23|Перезапустить ядро панели (3X-UI/Marzban/PasarGuard/S-UI)"
     "24|Обновить бота с GitHub"
-    "s|"
-    "g|Безопасность и доступ"
+    "0|Назад"
+)
+
+SECURITY_ROWS=(
     "25|Проверить обновления StackSentry"
     "26|Показать TOTP-секрет / настроить 2FA"
     "27|Статус Mini App и адрес для /setdomain"
-    "s|"
-    "28|Удалить бота"
     "29|Язык интерфейса бота и Mini App (ru/en)"
-    "0|Выход"
+    "0|Назад"
 )
 
 menu_max() {
+    local array_name="$1"
+    local -n specs=$array_name
     local spec n max=0
-    for spec in "${MENU_ROWS[@]}"; do
+    for spec in "${specs[@]}"; do
         case "$spec" in
             g\|*|s\|*) continue ;;
         esac
@@ -115,14 +138,15 @@ term_width() {
 }
 
 draw_compact_menu() {
-    local status="$1" width body
+    local status="$1" array_name="$2" selected="${3:--1}" width body counter=0 marker
+    local -n specs=$array_name
     width="$(term_width)"
     (( width < 24 )) && width=24
     body=$((width - 6))
     printf '\n%sStackSentry%s\n' "$BOLD" "$RESET"
     printf '%s\n' "$(strip_ansi "$status")"
     local spec kind payload wrapped
-    for spec in "${MENU_ROWS[@]}"; do
+    for spec in "${specs[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
             g)
@@ -130,27 +154,41 @@ draw_compact_menu() {
                 ;;
             s) printf '\n' ;;
             *)
+                marker=" "
+                [ "$counter" -eq "$selected" ] && marker="❯"
                 wrapped="$(printf '%s' "$payload" | fold -s -w "$body" | sed '2,$s/^/     /')"
-                printf ' %2s. %s\n' "$kind" "$wrapped"
+                printf '%s %2s. %s\n' "$marker" "$kind" "$wrapped"
+                ((counter+=1))
                 ;;
         esac
     done
 }
 
 draw_menu() {
-    local status="$1" title="StackSentry — панель управления"
+    local status="$1" array_name="${2:-MENU_ROWS}" title="${3:-StackSentry — панель управления}" selected="${4:--1}"
     if [ "${STACKSENTRY_COMPACT:-0}" = "1" ] || [ "$(term_width)" -lt 70 ]; then
-        draw_compact_menu "$status"
+        draw_compact_menu "$status" "$array_name" "$selected"
         return
     fi
+    local -n specs=$array_name
     local -a rows=("$title" "$status") kinds=("title" "status")
-    local spec kind payload
-    for spec in "${MENU_ROWS[@]}"; do
+    local spec kind payload counter=0 marker
+    for spec in "${specs[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
             g) rows+=("  $payload"); kinds+=("group") ;;
             s) rows+=(""); kinds+=("sep") ;;
-            *) rows+=("$(printf '  %2s. %s' "$kind" "$payload")"); kinds+=("item") ;;
+            *)
+                marker=" "
+                [ "$counter" -eq "$selected" ] && marker="❯"
+                rows+=("$(printf '%s %2s. %s' "$marker" "$kind" "$payload")")
+                if [ "$counter" -eq "$selected" ]; then
+                    kinds+=("selected")
+                else
+                    kinds+=("item")
+                fi
+                ((counter+=1))
+                ;;
         esac
     done
 
@@ -174,6 +212,7 @@ draw_menu() {
                 ;;
             group) text="$BOLD$row$RESET"; pad=0 ;;
             status) text=" $row"; pad=0 ;;
+            selected) text="$BOLD$row$RESET"; pad=0 ;;
             *) text="$row"; pad=0 ;;
         esac
         local fill=$(( w - pad - $(vis_len "$row") ))
@@ -778,21 +817,22 @@ PY
     fi
 }
 
-menu() {
-    local max
-    max="$(menu_max)"
-    while true; do
-        if [ -t 1 ] && [ -z "${STACKSENTRY_NO_CLEAR:-}" ] && command -v clear >/dev/null 2>&1; then
-            clear
-        fi
-        draw_menu "$(menu_status_line)"
-        ask "Выберите пункт [0-$max]: "
-        local choice=""
-        read -r choice <&$READ_FD || choice=""
-        case "$choice" in
-            q|Q|"") continue ;;
-        esac
-        case "$choice" in
+clear_screen() {
+    if [ -t 1 ] && [ -z "${STACKSENTRY_NO_CLEAR:-}" ] && command -v clear >/dev/null 2>&1; then
+        clear
+    fi
+}
+
+menu_pause() {
+    if [ -t 0 ] || [ "$READ_FD" = "3" ]; then
+        ask "Enter — вернуться в меню…"
+        read -r _ <&$READ_FD || true
+    fi
+}
+
+handle_action() {
+    local choice="$1" key yes confirm
+    case "$choice" in
             1) cmd_status ;;
             2) cmd_show ;;
             3) cmd_logs 50 ;;
@@ -843,18 +883,134 @@ menu() {
                     *) info "Отменено" ;;
                 esac
                 ;;
-            29) menu_edit_key LANGUAGE ;;
-            0) exit 0 ;;
-            *) warn "Нет такого пункта: $choice (0-$max)" ;;
-        esac
-        if [ -t 0 ] || [ "$READ_FD" = "3" ]; then
-            ask "Enter — вернуться в меню…"
-            read -r _ <&$READ_FD || true
-        fi
-    done
-}
+             29) menu_edit_key LANGUAGE ;;
+             *) warn "Нет такого пункта: $choice"; return 1 ;;
+         esac
+         return 0
+ }
 
-usage() {
+ menu_restore_tty() {
+     if [ -n "${MENU_SAVED_TTY:-}" ]; then
+         stty "$MENU_SAVED_TTY" 2>/dev/null || true
+         MENU_SAVED_TTY=""
+     fi
+     trap - EXIT INT TERM
+ }
+ 
+ menu_read_key() {
+     local key=""
+     IFS= read -r -s -n1 key <&$READ_FD || { printf 'EOF'; return 0; }
+     case "$key" in
+         $'\033')
+             local a="" b=""
+             IFS= read -r -s -n1 -t 0.05 a <&$READ_FD || true
+             IFS= read -r -s -n1 -t 0.05 b <&$READ_FD || true
+             case "$a$b" in
+                 "[A") printf 'UP' ;;
+                 "[B") printf 'DOWN' ;;
+                 *) printf '' ;;
+             esac
+             ;;
+         *) printf '%s' "$key" ;;
+     esac
+ }
+ 
+ menu_select() {
+     local array_name="$1" title="$2" fallback_prompt="${3:-Выберите пункт (0 — назад): }"
+     local -n specs=$array_name
+     local -a items=()
+     local spec kind
+     for spec in "${specs[@]}"; do
+         kind="${spec%%|*}"
+         case "$kind" in g|s) continue ;; esac
+         items+=("$spec")
+     done
+     local count=${#items[@]} idx=0 key buf next
+     MENU_CHOICE=""
+     if [ ! -t 0 ] || [ "$READ_FD" != "0" ] || [ "${STACKSENTRY_ARROWS:-1}" = "0" ]; then
+         clear_screen
+         draw_menu "$(menu_status_line)" "$array_name" "$title"
+         ask "$fallback_prompt"
+         read -r MENU_CHOICE <&$READ_FD || MENU_CHOICE=""
+         return 0
+     fi
+     MENU_SAVED_TTY="$(stty -g 2>/dev/null || true)"
+     if [ -n "$MENU_SAVED_TTY" ]; then
+         stty -echo -icanon -isig min 1 time 0 2>/dev/null || true
+     fi
+     trap menu_restore_tty EXIT INT TERM
+     while true; do
+         clear_screen
+         draw_menu "$(menu_status_line)" "$array_name" "$title" "$idx"
+         printf '      %s↑/↓ — выбор, Enter — подтвердить, цифры — номер, q — назад%s\n' "$DIM" "$RESET"
+         key="$(menu_read_key)"
+         case "$key" in
+             UP) idx=$(( (idx - 1 + count) % count )) ;;
+             DOWN) idx=$(( (idx + 1) % count )) ;;
+             ""|"EOF")
+                 MENU_CHOICE="${items[$idx]%%|*}"
+                 menu_restore_tty
+                 return 0
+                 ;;
+             q|Q)
+                 MENU_CHOICE="0"
+                 menu_restore_tty
+                 return 0
+                 ;;
+             $'\003')
+                 menu_restore_tty
+                 exit 0
+                 ;;
+             [0-9])
+                 buf="$key"
+                 while IFS= read -r -s -n1 -t 0.2 next <&$READ_FD; do
+                     case "$next" in
+                         [0-9]) buf="$buf$next" ;;
+                         *) break ;;
+                     esac
+                 done
+                 MENU_CHOICE="$buf"
+                 menu_restore_tty
+                 return 0
+                 ;;
+         esac
+     done
+ }
+ 
+ submenu() {
+     local title="$1" array_name="$2" choice
+     while true; do
+         menu_select "$array_name" "$title"
+         choice="$MENU_CHOICE"
+         case "$choice" in
+             0|q|Q|"") return 0 ;;
+         esac
+         handle_action "$choice" && menu_pause
+     done
+ }
+ 
+ menu() {
+     local choice
+     while true; do
+         menu_select MENU_ROWS "StackSentry — панель управления" "Выберите раздел [1-8, 0 — выход]: "
+         choice="$MENU_CHOICE"
+         case "$choice" in
+             ""|q|Q) continue ;;
+             1) submenu "Диагностика" DIAG_ROWS ;;
+             2) submenu "Telegram и уведомления" TELEGRAM_ROWS ;;
+             3) submenu "Панель" PANEL_ROWS ;;
+             4) submenu "Пороги и алерты" ALERT_ROWS ;;
+             5) submenu "Обслуживание" SERVICE_ROWS ;;
+             6) submenu "Безопасность и доступ" SECURITY_ROWS ;;
+             7) handle_action 29 && menu_pause ;;
+             8) handle_action 28 && menu_pause ;;
+             0) exit 0 ;;
+             *) warn "Нет такого раздела: $choice (0-8)" ;;
+         esac
+     done
+ }
+
+ usage() {
     cat <<EOF
 ${BOLD}stacksentry-menu${RESET} — панель управления StackSentry
 

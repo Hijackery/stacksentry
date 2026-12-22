@@ -458,6 +458,7 @@ async def test_run_command_works_from_any_screen(bot_app: MonitorBot) -> None:
 
     await bot_app.cmd_run(update, context)  # type: ignore[arg-type]
 
+    assert telegram_bot.delete_message.await_count == 1
     sent = telegram_bot.send_message.await_args
     assert "Выполнить команду" in sent.kwargs["text"]
     markup = sent.kwargs["reply_markup"]
@@ -481,6 +482,7 @@ async def test_run_rejects_command_outside_allowlist(bot_app: MonitorBot) -> Non
 
     text = telegram_bot.send_message.await_args.kwargs["text"]
     assert "не в белом списке" in text
+    assert telegram_bot.delete_message.await_count == 1
 
 
 async def test_previous_screen_is_edited_in_place(bot_app: MonitorBot) -> None:

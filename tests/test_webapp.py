@@ -1677,6 +1677,39 @@ def test_mini_app_has_backup_ui() -> None:
     assert "Backup and restore" in js
 
 
+def test_mini_app_mobile_and_desktop_layout_fixes() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    static = BASE_DIR / "stacksentry" / "webapp_static"
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    assert 'class="toolbar backup-actions"' in js
+    assert ".backup-actions" in css
+    assert "grid-template-columns: repeat(auto-fit, minmax(128px, 1fr))" in css
+    assert ".toolbar { display: flex; flex-wrap: wrap;" in css
+    assert '"tabs").addEventListener("wheel"' in js
+    assert "tabs.scrollLeft += delta" in js
+
+
+def test_mini_app_english_localization_coverage() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    for phrase in (
+        '"Службы работают": "Services are running"',
+        '"Терминал не настроен": "Terminal not configured"',
+        '"Введите код 2FA.": "Enter the 2FA code."',
+        '"Доступ только для администратора.": "Admin access only."',
+        '"Экспорт готов": "Export ready"',
+        '"ГБ": "GB"',
+    ):
+        assert phrase in js
+    assert 'state.lang === "en" ? "en-GB" : "ru-RU"' in js
+    assert '${t("из", "of")} ${rows.length}' in js
+
+
 def test_cookie_flags(make_settings: Callable[..., Settings], storage: Storage) -> None:
     settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
     app = create_app(

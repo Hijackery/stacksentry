@@ -253,6 +253,26 @@ def test_update_ignores_installed_prefix_as_source() -> None:
     assert 'if [ "$UPDATE" -eq 1 ]' in text
 
 
+def test_shell_menu_uses_submenus() -> None:
+    menu = (BASE_DIR / "install" / "stacksentry-menu").read_text(encoding="utf-8")
+    for needle in (
+        "MENU_ROWS=(",
+        "DIAG_ROWS=(",
+        "TELEGRAM_ROWS=(",
+        "PANEL_ROWS=(",
+        "ALERT_ROWS=(",
+        "SERVICE_ROWS=(",
+        "SECURITY_ROWS=(",
+        "handle_action() {",
+        "submenu() {",
+        '1) submenu "Диагностика" DIAG_ROWS ;;',
+        '6) submenu "Безопасность и доступ" SECURITY_ROWS ;;',
+        '0|q|Q|"") return 0 ;;',
+    ):
+        assert needle in menu
+    assert "g|Диагностика" not in menu
+
+
 def test_shell_menu_can_change_language() -> None:
     menu = (BASE_DIR / "install" / "stacksentry-menu").read_text(encoding="utf-8")
     assert "LANGUAGE" in menu

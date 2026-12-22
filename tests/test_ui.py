@@ -433,3 +433,48 @@ def test_main_menu_has_inline_mini_app_for_admins(
         for b in row
     ]
     assert "📱 Открыть Mini App" in overview
+
+
+def test_english_menus_and_help_have_no_russian() -> None:
+    from stacksentry.i18n import set_language
+
+    set_language("en")
+    try:
+        menus = [
+            ui.main_menu(True),
+            ui.overview_menu(True, compact=True),
+            ui.security_menu(False),
+            ui.security_menu(True),
+            ui.twofa_menu(),
+            ui.services_menu(("sshd",), True),
+            ui.log_variants_menu("os_logs"),
+            ui.history_menu(24),
+            ui.logs_menu(("sshd",)),
+            ui.maintenance_menu(),
+            ui.alert_menu(alert_key="cpu:crit"),
+            ui.log_view_menu("sshd"),
+            ui.audit_menu("all"),
+            ui.confirm_menu("reboot", "tok"),
+            ui.subscriptions_menu(0, has_more=True),
+            ui.update_menu(),
+            ui.web_update_menu("req"),
+            ui.version_menu(),
+            ui.help_menu(webapp_url="https://sentry.example.com"),
+        ]
+        texts = [
+            button.text
+            for menu in menus
+            for row in menu.inline_keyboard
+            for button in row
+        ]
+        texts += [
+            ui.render_help(True),
+            ui.render_help(False),
+            ui.render_command_help(("os_logs", "df -h")),
+            ui.render_stack([], (), []),
+        ]
+        for text in texts:
+            assert text is not None
+            assert not any("\u0400" <= ch <= "\u04ff" for ch in text), text
+    finally:
+        set_language("ru")

@@ -263,6 +263,162 @@ def test_ssh_key_transport_command(tmp_path) -> None:  # type: ignore[no-untyped
     assert "StrictHostKeyChecking=yes" in command
 
 
+def test_telegram_challenge_replaces_env_token(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    codes: list[str] = []
+
+    async def fake_send(_settings: TerminalSettings, code: str) -> None:
+        codes.append(code)
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_challenge_code", fake_send)
+    client = TestClient(create_app(settings))
+    response = client.post("/api/challenge")
+    assert response.status_code == 200, response.text
+    assert response.json()["sent"] is True
+    assert len(codes) == 1
+    session = client.post(
+        "/api/session",
+        json={
+            "challenge": codes[0],
+            "totp": totp_code(settings.totp_secret),
+            "root": True,
+        },
+    )
+    assert session.status_code == 200, session.text
+    assert session.json()["root"] is True
+    replay = client.post(
+        "/api/session",
+        json={
+            "challenge": codes[0],
+            "totp": totp_code(settings.totp_secret),
+        },
+    )
+    assert replay.status_code == 401
+
+
+def test_challenge_still_requires_totp(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    codes: list[str] = []
+
+    async def fake_send(_settings: TerminalSettings, code: str) -> None:
+        codes.append(code)
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_challenge_code", fake_send)
+    client = TestClient(create_app(settings))
+    client.post("/api/challenge")
+    missing_totp = client.post("/api/session", json={"challenge": codes[0]})
+    assert missing_totp.status_code == 401
+    with_totp = client.post(
+        "/api/session",
+        json={"challenge": codes[0], "totp": totp_code(settings.totp_secret)},
+    )
+    assert with_totp.status_code == 200, with_totp.text
+
+
+def test_mini_app_can_reconnect_with_same_init_data(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(
+        "stacksentry.terminal.server.verify_totp",
+        lambda _secret, code: code in {"111111", "222222"},
+    )
+    client = TestClient(create_app(settings))
+    first = client.post(
+        "/api/session",
+        json={"initData": _init_data(), "totp": "111111"},
+    )
+    assert first.status_code == 200, first.text
+    second = client.post(
+        "/api/session",
+        json={"initData": _init_data(), "totp": "222222"},
+    )
+    assert second.status_code == 200, second.text
+
+
+def test_wrong_challenge_code_can_be_retried(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    codes: list[str] = []
+
+    async def fake_send(_settings: TerminalSettings, code: str) -> None:
+        codes.append(code)
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_challenge_code", fake_send)
+    monkeypatch.setattr(
+        "stacksentry.terminal.server.verify_totp",
+        lambda _secret, code: code in {"111111", "222222"},
+    )
+    client = TestClient(create_app(settings))
+    client.post("/api/challenge")
+    wrong = "000000" if codes[0] != "000000" else "111111"
+    first = client.post(
+        "/api/session",
+        json={"challenge": wrong, "totp": "111111"},
+    )
+    assert first.status_code == 401
+    second = client.post(
+        "/api/session",
+        json={
+            "challenge": codes[0],
+            "totp": "222222",
+        },
+    )
+    assert second.status_code == 200, second.text
+
+
+def test_failed_challenge_delivery_can_be_retried(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    settings = _settings(tmp_path)
+
+    async def broken_send(_settings: TerminalSettings, _code: str) -> None:
+        raise httpx.ConnectError("no network")
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_challenge_code", broken_send)
+    client = TestClient(create_app(settings))
+    first = client.post("/api/challenge")
+    assert first.status_code == 502
+
+    async def working_send(_settings: TerminalSettings, _code: str) -> None:
+        return None
+
+    monkeypatch.setattr("stacksentry.terminal.server.send_challenge_code", working_send)
+    assert client.post("/api/challenge").status_code == 200
+
+
+def test_direct_login_needs_only_totp(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    client = TestClient(create_app(settings))
+    response = client.post(
+        "/api/session",
+        json={"totp": totp_code(settings.totp_secret)},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["id"] == settings.access_user
+
+
+def test_terminal_static_has_virtual_keyboard_and_root_default() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    static = BASE_DIR / "stacksentry" / "terminal" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    assert 'id="keyboard-toggle"' in html
+    assert 'id="virtual-keys"' in html
+    for needle in (
+        'data-mod="ctrl"',
+        'data-mod="alt"',
+        'data-seq="&#x1b;[A"',
+        'data-char="|"',
+    ):
+        assert needle in html
+    assert "function pressKey(" in js
+    assert "function keyPayload(" in js
+    assert "function applyRootDefault()" in js
+    assert "applyRootDefault();" in js
+    assert ".virtual-keys" in css
+    assert 'data-mod="ctrl"' in js or "dataset.mod" in js
+
+
 def test_csp_allows_miniapp_frame(tmp_path) -> None:  # type: ignore[no-untyped-def]
     settings = _settings(tmp_path)
     client = TestClient(create_app(settings))

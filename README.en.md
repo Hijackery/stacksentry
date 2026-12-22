@@ -9,17 +9,30 @@
 
 [Русский](README.md) · **English**
 
-**StackSentry** is a Telegram bot for VPS: it watches hardware, services, panels
-(3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline) and
-VPN stacks (WireGuard, OpenVPN, AmneziaWG, sing-box, Xray, Shadowsocks,
-Tailscale), sends alerts and shows subscriptions. Risky actions (restart, system
-upgrade, reboot) happen only from a confirmed button and only for an
-administrator.
+**StackSentry** is a Telegram bot for your own VPS. It watches the server,
+services and VPN panel, sends alerts, shows subscriptions and traffic. Control
+is through buttons in chat and a Mini App. Restart, system upgrade and reboot
+require confirmation and are available to the administrator only.
 
-Current version: **1.16.0**. The project is public:
-[documentation](docs/README.md), [security policy](SECURITY.md). Updates come
-from `main` via the in-bot “Check for updates” button or
-`sudo stacksentry-menu update`; GitHub Releases and tags are not used.
+Features:
+- monitoring of CPU, RAM, disk, network, services and panels (3X-UI, Marzban,
+  Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline);
+- threshold alerts, disk and subscription forecasts, incident timeline;
+- Mini App: overview, server, services, panel, traffic, subscriptions, history,
+  maintenance, diagnostics, audit, alerts, terminal, help (RU/EN, 3 themes);
+- encrypted backup and restore (file, clipboard, screen, Telegram, S3)
+  with a dry-run check before restore;
+- web terminal with root access, TOTP and a free Telegram code, on-screen
+  keyboard for phones;
+- safe `/run` commands, audit log and secret masking;
+- `stacksentry-menu` console menu with arrow-key navigation.
+
+Current version: **1.16.0**. [Documentation](docs/README.md) ·
+[Security policy](SECURITY.md).
+Updates come from `main`: the “Check for updates” button in the bot, the Help
+section in the Mini App, or `sudo stacksentry-menu update-check`.
+Set `UPDATE_SHA256` in `/etc/stacksentry.conf` to pin the archive checksum.
+GitHub Releases are not used.
 
 One-command install:
 

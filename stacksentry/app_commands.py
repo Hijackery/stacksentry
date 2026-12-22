@@ -19,6 +19,7 @@ from . import __version__, ui
 from .actions import ACTION_COMMAND, LOG_ERRORS, LOG_MORE, ActionError
 from .app_base import BotBase
 from .app_utils import (
+    _delete_user_message,
     _message_of,
     _safe_edit,
     _send_with_retry,
@@ -345,10 +346,12 @@ class CommandMixin(BotBase):
                 f"Разрешено:\n{allowed}",
                 markup=self._main_menu(True),
             )
+            await _delete_user_message(message)
             return
         if context.user_data is not None:
             context.user_data["awaiting_command"] = True
         await self._request_command(message, _user_id(update) or 0, arg)
+        await _delete_user_message(message)
 
     async def _request_command(
         self, message: Message, user_id: int, command: str

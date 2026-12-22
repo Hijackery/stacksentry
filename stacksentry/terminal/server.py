@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import httpx
 import segno
 from fastapi import (
     FastAPI,
@@ -52,6 +53,7 @@ from .admin import (
 )
 from .auth import (
     AuthError,
+    CodeChallengeStore,
     RateLimiter,
     ReplayGuard,
     TicketStore,
@@ -65,6 +67,19 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 TICKET_COOKIE = "stacksentry_terminal"
 
 
+async def send_challenge_code(settings: TerminalSettings, code: str) -> None:
+    """Доставляет одноразовый код в Telegram админам — бесплатно, без SMS-шлюза."""
+    url = f"https://api.telegram.org/bot{settings.bot_token}/sendMessage"
+    text = (
+        f"StackSentry: код для входа в терминал — {code}. "
+        "Никому не передавайте его; он одноразовый."
+    )
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        for admin_id in settings.admin_ids:
+            response = await client.post(url, json={"chat_id": admin_id, "text": text})
+            response.raise_for_status()
+
+
 MAX_AUTH_BODY = 64 * 1024
 #: Один кадр терминала — это нажатия/вставка, а не файл. Ограничиваем, чтобы
 #: клиент не мог заставить сервер держать в памяти гигабайты.
@@ -76,6 +91,7 @@ class SessionRequest(BaseModel):
 
     init_data: str = Field(default="", alias="initData", max_length=8192)
     token: str = Field(default="", max_length=512)
+    challenge: str = Field(default="", max_length=16)
     totp: str = Field(default="", max_length=32)
     root: bool = False
 
@@ -264,11 +280,11 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     tickets = TicketStore(settings.secret, ttl=settings.session_ttl)
     limiter = RateLimiter(limit=5, window=60.0)
     preauth_limiter = RateLimiter(limit=20, window=60.0)
+    challenges = CodeChallengeStore()
     replay_store = Storage(Path(settings.replay_db)) if settings.replay_db else None
     claim = replay_store.claim_replay if replay_store is not None else None
     app.state.replay_store = replay_store
     replay = ReplayGuard(ttl=120.0, claim=claim)
-    init_replay = ReplayGuard(ttl=360.0, claim=claim)
 
     @dataclass(slots=True)
     class ActiveSession:
@@ -521,6 +537,29 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         svg = segno.make(uri, error="m").svg_inline(scale=5, border=2, omitsize=True)
         return {"secret": settings.totp_secret, "otpauth": uri, "qr_svg": svg}
 
+    @app.post("/api/challenge")
+    async def challenge(request: Request) -> dict[str, Any]:
+        """Бесплатная альтернатива токену из terminal.env: код в Telegram."""
+        client = request.client.host if request.client else "unknown"
+        origin = request.headers.get("origin", "")
+        if origin and not _origin_allowed(origin, settings):
+            raise HTTPException(status_code=403, detail="чужой Origin")
+        if not preauth_limiter.allow(client) or not challenges.allow(client):
+            raise HTTPException(status_code=429, detail="слишком много попыток")
+        code = challenges.issue(client)
+        try:
+            await send_challenge_code(settings, code)
+        except (httpx.HTTPError, OSError) as exc:
+            challenges.cancel(client, code)
+            logger.warning(
+                "не удалось доставить код в Telegram: %s", type(exc).__name__
+            )
+            raise HTTPException(
+                status_code=502, detail="не удалось отправить код"
+            ) from exc
+        record_audit("challenge", user_id=None, ok=True, result="код в Telegram")
+        return {"sent": True, "expires_in": int(challenges.ttl)}
+
     @app.post("/api/session")
     async def session(
         request: Request, body: SessionRequest, response: Response
@@ -555,8 +594,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
                     raise AuthError("access token неверен")
                 user_id = settings.access_user
                 name = "token"
+            elif body.challenge:
+                user_id = settings.access_user
+                name = "challenge"
             else:
-                raise AuthError("нужен initData или access token")
+                # При прямом открытии (не из Telegram) токен не нужен: TOTP
+                # уже подтверждает владельца, а access token остаётся
+                # дополнительным фактором для тех, кто решил его использовать.
+                user_id = settings.access_user
+                name = "totp"
             if user_id not in settings.admin_ids:
                 raise AuthError("пользователь не администратор")
             if not limiter.allow(f"{client}:{user_id}"):
@@ -564,16 +610,12 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             code = normalize_totp(body.totp)
             if not verify_totp(settings.totp_secret, code):
                 raise AuthError("неверный код TOTP")
-            if not replay.allow(f"{user_id}:{code}"):
-                raise AuthError("этот код TOTP уже использован")
             if body.root and not settings.allow_root:
                 raise AuthError("root-терминал выключен")
-            if body.init_data:
-                key = hashlib.sha256(body.init_data.encode()).hexdigest()
-                if not init_replay.allow(f"init:{key}"):
-                    raise AuthError(
-                        "initData уже использован — откройте Mini App заново"
-                    )
+            if not replay.allow(f"{user_id}:{code}"):
+                raise AuthError("этот код TOTP уже использован")
+            if body.challenge:
+                challenges.verify(body.challenge)
             ticket = tickets.issue(user_id, root=body.root and settings.allow_root)
             mark_totp_enrolled()
         except AuthError as exc:

@@ -268,6 +268,84 @@
     "Не удалось загрузить ленту": "Could not load the timeline",
     "По этому ключу ничего не найдено в выбранном окне.": "Nothing found for this key in the selected window.",
     "Окно инцидента": "Incident window", "Метрик": "Metrics",
+
+    "Б": "B", "КБ": "KB", "МБ": "MB", "ГБ": "GB", "ТБ": "TB",
+    "только что": "just now", "с назад": "s ago", "мин назад": "min ago", "ч назад": "h ago",
+    "нет данных": "no data", "Ожидание первого среза.": "Waiting for the first sample.",
+    "не работают:": "down:", "Службы не работают:": "Services down:",
+    "замечаний:": "issues:", "Мониторинг нашёл замечаний:": "Monitoring found issues:",
+    "нет данных:": "no data:", "Не удалось опросить:": "Could not query:",
+    "всё в норме": "all good", "Службы работают, метрики в пределах нормы.": "Services are running, metrics are normal.",
+    "ошибка связи": "connection error", "Не удалось загрузить данные": "Could not load data",
+    "Проверьте соединение и повторите.": "Check the connection and try again.",
+    "недоступна": "unavailable", "отвечает": "responds", "без API": "without API",
+    "мс": "ms", "из": "of", "доступно из": "available of", "свободно": "free",
+    "файлы и inode": "files and inodes", "диск ~": "disk ~", "дн.": "days",
+    "⚙️ Настроить": "⚙️ Customize", "⬆️ Обновить через бота": "⬆️ Update via bot",
+    "Запрос создан": "Request created", "Ожидаю подтверждения в Telegram.": "Waiting for confirmation in Telegram.",
+    "Прогресс обновления": "Update progress", "Подготовка": "Preparing",
+    "проверяю": "checking", "не сравнить": "cannot compare", "новая": "new",
+    "Не удалось проверить обновления.": "Could not check for updates.",
+    "Не удалось запросить обновление": "Could not request an update",
+    "выполняется": "in progress", "Установка": "Installing", "Истекло": "Expired",
+    "Вердикт по серверу, CPU/RAM/диск, клиенты и трафик.": "Server verdict, CPU/RAM/disk, clients and traffic.",
+    "Звёздочка закрепляет службу": "The star pins a service",
+    "скрывает лишние блоки.": "hides extra blocks.",
+    "перезапрашивает снимок.": "reloads the snapshot.",
+    "Статус systemd-служб и панели.": "systemd service and panel status.",
+    "откройте её в боте и посмотрите журнал.": "open it in the bot and check the journal.",
+    "Доступность API панели, версия и состояние xray.": "Panel API availability, version and xray state.",
+    "раздел честно скажет об этом.": "the section reports it explicitly.",
+    "Трафик и подписки": "Traffic and subscriptions",
+    "Службы работают": "Services are running", "активны.": "active.",
+    "Состояние служб недоступно": "Service state unavailable",
+    "Не удалось прочитать systemd.": "Could not read systemd.",
+    "Проверьте права и журнал StackSentry.": "Check permissions and the StackSentry journal.",
+    "Есть неработающие службы": "Some services are down",
+    "Проверьте статус и журнал проблемных служб.": "Check the status and journal of the failing services.",
+    "Службы не найдены": "No services found",
+    "Проверьте список SERVICES в конфигурации.": "Check the SERVICES list in the configuration.",
+    "API панели сознательно отключён.": "Panel API is intentionally disabled.",
+    "StackSentry продолжает наблюдать сервер и службы.": "StackSentry keeps watching the server and services.",
+    "API-токен не принят": "API token rejected", "принят": "accepted", "не принят": "rejected",
+    "Проверка доступности панели.": "Checking panel availability.",
+    "Без названия": "Untitled", " · лимит ": " · limit ", " · отключён": " · disabled",
+    "Распределение трафика по inbound": "Traffic distribution by inbound",
+    "API панели не настроен": "Panel API not configured", "Истекла": "Expired",
+    "Лимит": "Limit", "Отключена": "Disabled", "Активна": "Active", "без срока": "no limit",
+    "истекает сегодня": "expires today", " · без лимита": " · unlimited",
+    "Нет подписок для экспорта": "No subscriptions to export", "Экспорт готов": "Export ready",
+    "Подписки недоступны": "Subscriptions unavailable",
+    "Подключите 3X-UI или Marzban.": "Connect 3X-UI or Marzban.",
+    "Подписок нет": "No subscriptions",
+    "В панели пока нет клиентов или токен не видит подписки.": "No panel clients yet or the token cannot see subscriptions.",
+    "По расходу": "By usage", "По сроку": "By expiry", "По имени": "By name",
+    "Истекают ≤ 7 дн.": "Expiring in ≤ 7 days", "Исчерпаны": "Exhausted",
+    "Отключены": "Disabled", "Без лимита": "Unlimited", "Email, inbound или ID": "Email, inbound or ID",
+    "сейчас": "now", "среднее": "average", "максимум": "maximum",
+    "Истории пока нет": "No history yet",
+    "Данные появятся после нескольких срезов монитора.": "Data appears after several monitor samples.",
+    "Период истории": "History period", "История недоступна.": "History unavailable.",
+    "Не удалось загрузить историю": "Could not load history",
+    "Терминал не настроен": "Terminal not configured",
+    "Установите терминал отдельной командой и перезапустите Mini App.": "Install the terminal separately and restart the Mini App.",
+    "Терминал не ответил. Откройте его отдельно.": "Terminal did not respond. Open it separately.",
+    "Служба не найдена": "Service not found", "Служба работает": "Service is running",
+    "Служба не работает": "Service is down", "★ В закладки": "★ Bookmark", "(пусто)": "(empty)",
+    "7 дней": "7 days", "30 дней": "30 days", "История метрики и пики нагрузки": "Metric history and load peaks",
+    "Период": "Period", "Нет истории": "No history", "Подписка не найдена": "Subscription not found",
+    "без inbound": "without inbound", "Проверка не найдена": "Check not found",
+    "Проверьте журнал и состояние сервиса.": "Check the journal and service state.",
+    "Этот код уже использован. Дождитесь следующего.": "This code was already used. Wait for the next one.",
+    "Слишком много попыток. Подождите минуту.": "Too many attempts. Wait a minute.",
+    "Неверный код. Проверьте время на устройстве.": "Invalid code. Check the time on your device.",
+    "Введите код 2FA.": "Enter the 2FA code.", "Не удалось войти.": "Could not sign in.",
+    "нужен вход": "sign in required", "Доступ только для администратора.": "Admin access only.",
+    "Введите 6 цифр.": "Enter 6 digits.",
+    "Откройте это приложение кнопкой в Telegram.": "Open this app with the button in Telegram.",
+    "Введите код из приложения-аутентификатора.": "Enter the code from your authenticator app.",
+    "Сессия не сохраняется. Откройте Mini App заново из Telegram.": "Session is not persisted. Reopen the Mini App from Telegram.",
+    "Не удалось обновить данные": "Could not refresh data",
   };
 
   function t(ru, en) {
@@ -390,22 +468,23 @@
     let n = Number(value || 0);
     if (!Number.isFinite(n) || n < 0) n = 0;
     let unit = 0;
-    const units = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    const units = state.lang === "en" ? ["B", "KB", "MB", "GB", "TB"] : ["Б", "КБ", "МБ", "ГБ", "ТБ"];
     while (n >= 1024 && unit < units.length - 1) { n /= 1024; unit += 1; }
     return `${n.toFixed(n >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
   };
   const ago = (seconds) => {
     const s = Math.max(0, Math.round(Number(seconds) || 0));
-    if (s < 5) return "только что";
-    if (s < 60) return `${s} с назад`;
+    if (s < 5) return t("только что", "just now");
+    if (s < 60) return `${s} ${t("с назад", "s ago")}`;
     const minutes = Math.round(s / 60);
-    if (minutes < 60) return `${minutes} мин назад`;
-    return `${Math.round(minutes / 60)} ч назад`;
+    if (minutes < 60) return `${minutes} ${t("мин назад", "min ago")}`;
+    return `${Math.round(minutes / 60)} ${t("ч назад", "h ago")}`;
   };
   const formatDate = (value) => {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "—";
-    return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" });
+    return date.toLocaleDateString(state.lang === "en" ? "en-GB" : "ru-RU",
+      { day: "2-digit", month: "2-digit", year: "2-digit" });
   };
   const displayName = (item) => item.email || item.sub_id || "—";
 
@@ -680,7 +759,7 @@
     const system = s.system;
     const services = s.services || [];
     const activeServices = services.filter((item) => item.active).length;
-    const updateLine = `Обновлено ${ago(s.age)} · ${activeServices}/${services.length} служб · ${(s.inbounds || []).length} inbound`;
+    const updateLine = `${t("Обновлено", "Updated")} ${ago(s.age)} · ${activeServices}/${services.length} ${t("служб", "services")} · ${(s.inbounds || []).length} inbound`;
     const heroText = verdict.tone === "ok" ? updateLine : `${verdict.text} ${updateLine}`;
     const metrics = system ? [
       renderMetric("CPU", fmtPercent(system.cpu_percent), system.cpu_percent, `load avg ${Number(system.load1 || 0).toFixed(2)}`, "cpu"),
@@ -1051,7 +1130,7 @@
         ${row("TLS hosts", (checks.tls_hosts || []).join(", ") || "—")}
         ${row("HTTP", String(checks.http_urls || 0))}
         ${row("DNS", (checks.dns_hosts || []).join(", ") || "—")}
-        ${row(t("Свежесть бэкапа", "Backup freshness"), `${checks.backup_max_age_h} ч`)}
+        ${row(t("Свежесть бэкапа", "Backup freshness"), `${checks.backup_max_age_h} ${t("ч", "h")}`)}
         ${row("SMART", diagBool(checks.smart))}
       </div></section>`,
       `<section class="card"><div class="card-head"><h2>${t("Уведомления", "Notifications")}</h2></div><div class="kv">
@@ -1225,7 +1304,7 @@
           <option value="telegram">${t("Отправить в Telegram", "Send to Telegram")}</option>
           <option value="s3">${t("Загрузить в S3", "Upload to S3")}</option>
         </select></div></div>
-        <div class="toolbar">
+        <div class="toolbar backup-actions">
           <button class="ghost" type="button" data-backup-export${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "export" ? t("Готовлю…", "Preparing…") : t("Создать бэкап", "Create backup")}</button>
           <label class="ghost file-button"><span id="backup-file-name">${state.backupFile ? esc(state.backupFile.name) : t("Выбрать файл", "Choose file")}</span><input id="backup-file" type="file" accept=".json,application/json" hidden></label>
           <button class="ghost" type="button" data-backup-dry-run${state.backupBusy ? " disabled" : ""}>${state.backupBusy === "dry" ? t("Проверяю…", "Checking…") : t("Проверить", "Check")}</button>
@@ -1565,11 +1644,11 @@
     const active = services.filter((item) => item.active).length;
     const unavailable = s.unavailable && s.unavailable.includes("services");
     let heroTone = "ok";
-    let title = "Службы работают";
-    let text = `${active} из ${services.length} активны.`;
+    let title = t("Службы работают", "Services are running");
+    let text = `${active} ${t("из", "of")} ${services.length} ${t("активны", "active")}.`;
     if (unavailable) {
       heroTone = "warn";
-      title = "Состояние служб недоступно";
+      title = t("Состояние служб недоступно", "Service state unavailable");
       text = "Не удалось прочитать systemd. Проверьте права и журнал StackSentry.";
     } else if (services.some((item) => !item.active)) {
       heroTone = "bad";
@@ -1848,7 +1927,7 @@
       if (match) visible += 1;
     }
     const count = $("subs-count");
-    if (count) count.textContent = `${visible} из ${rows.length}`;
+    if (count) count.textContent = `${visible} ${t("из", "of")} ${rows.length}`;
     const empty = $("subs-empty");
     if (empty) empty.hidden = visible > 0;
   }
@@ -3644,6 +3723,15 @@
   });
 
   $("theme").addEventListener("click", cycleTheme);
+
+  $("tabs").addEventListener("wheel", (event) => {
+    const tabs = $("tabs");
+    if (tabs.scrollWidth <= tabs.clientWidth) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    tabs.scrollLeft += delta;
+  }, { passive: false });
 
   updateLangButton();
   updateThemeButton();

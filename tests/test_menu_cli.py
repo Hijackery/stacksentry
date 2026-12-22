@@ -163,11 +163,11 @@ def test_check_masks_secret_values() -> None:
 
 
 def test_interactive_menu_is_framed_and_rejects_bad_choice() -> None:
-    """Меню рисуется в рамке, группирует пункты и ругается на неверный номер."""
+    """Меню рисуется в рамке, показывает подменю и ругается на неверный номер."""
     env = dict(os.environ, NO_COLOR="1")
     result = subprocess.run(
         ["bash", str(MENU)],
-        input="99\n0\n",
+        input="5\n99\n0\n0\n",
         capture_output=True,
         text=True,
         timeout=30,
@@ -177,17 +177,81 @@ def test_interactive_menu_is_framed_and_rejects_bad_choice() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "╔" in result.stdout and "╚" in result.stdout
-    assert "Показать настройки" in result.stdout
+    assert "Службы под наблюдением" in result.stdout
     assert "Перезапустить ядро панели" in result.stdout
     assert "Нет такого пункта: 99" in result.stdout
 
 
+def test_interactive_menu_navigates_with_arrow_keys() -> None:
+    """В интерактивном терминале меню работает стрелками ↑/↓ и Enter."""
+    import pty
+    import select
+    import time
+
+    env = dict(
+        os.environ,
+        NO_COLOR="1",
+        STACKSENTRY_NO_CLEAR="1",
+        TERM="xterm",
+    )
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            ["bash", str(MENU)],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=env,
+            close_fds=True,
+        )
+        os.close(slave)
+        slave = -1
+
+        def drain(seconds: float) -> str:
+            out = b""
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        out += os.read(master, 65536)
+                    except OSError:
+                        break
+            return out.decode("utf-8", "replace")
+
+        drain(0.3)
+        os.write(master, b"\x1b[B")
+        drain(0.2)
+        os.write(master, b"\r")
+        output = drain(0.3)
+        os.write(master, b"q")
+        drain(0.2)
+        os.write(master, b"0")
+        drain(0.2)
+        assert proc.wait(timeout=3) == 0
+    finally:
+        if slave >= 0:
+            os.close(slave)
+        os.close(master)
+
+    assert "↑/↓" in output
+    assert "❯" in output
+    assert "Токен бота (@BotFather)" in output
+
+
 def test_menu_lists_every_item_number() -> None:
-    """Номера пунктов идут подряд 0..N без пропусков и повторов."""
+    """Номера действий подменю уникальны и покрывают 1..29; 0 — «назад»."""
     text = MENU.read_text(encoding="utf-8")
-    rows = re.findall(r'^\s*"(\d+)\|', text, flags=re.MULTILINE)
-    numbers = sorted(int(n) for n in rows)
-    assert numbers == list(range(len(numbers)))
+    blocks = re.findall(
+        r"(?:DIAG|TELEGRAM|PANEL|ALERT|SERVICE|SECURITY)_ROWS=\(\n(.*?)\n\)",
+        text,
+        flags=re.DOTALL,
+    )
+    assert len(blocks) == 6
+    numbers = [int(n) for block in blocks for n in re.findall(r'"(\d+)\|', block)]
+    actions = [n for n in numbers if n]
+    assert sorted(actions) == list(range(1, 28)) + [29]
+    assert numbers.count(0) == 6
 
 
 def test_menu_version_reads_package_version(tmp_path: Path) -> None:

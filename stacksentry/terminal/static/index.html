@@ -18,9 +18,69 @@
       <span class="brand">StackSentry</span>
       <span id="mode" class="badge">shell</span>
       <span id="conn" class="conn">подключено</span>
+      <button id="keyboard-toggle" class="ghost" type="button"
+              aria-controls="virtual-keys" aria-expanded="false">⌨ Клавиатура</button>
       <button id="disconnect" class="ghost" type="button">Выйти</button>
     </header>
     <div id="terminal" class="terminal" aria-label="Терминал сервера"></div>
+    <div id="virtual-keys" class="virtual-keys" hidden aria-label="Виртуальная клавиатура">
+      <div class="keys-row">
+        <button class="key mod" type="button" data-mod="ctrl">Ctrl</button>
+        <button class="key mod" type="button" data-mod="alt">Alt</button>
+        <button class="key" type="button" data-seq="&#x1b;" aria-label="Escape">Esc</button>
+        <button class="key" type="button" data-seq="&#x9;" aria-label="Tab">Tab</button>
+        <button class="key" type="button" data-seq="&#x1;" aria-label="Ctrl+C">^C</button>
+        <button class="key" type="button" data-seq="&#x4;" aria-label="Ctrl+D">^D</button>
+        <button class="key" type="button" data-seq="&#x7f;" aria-label="Backspace">⌫</button>
+        <button class="key" type="button" data-seq="&#xd;" aria-label="Enter">Enter</button>
+      </div>
+      <div class="keys-row keys-arrows">
+        <button class="key" type="button" data-seq="&#x1b;[H" aria-label="Home">Home</button>
+        <button class="key" type="button" data-seq="&#x1b;[F" aria-label="End">End</button>
+        <button class="key" type="button" data-seq="&#x1b;[5~" aria-label="Page Up">PgUp</button>
+        <button class="key" type="button" data-seq="&#x1b;[6~" aria-label="Page Down">PgDn</button>
+        <button class="key" type="button" data-seq="&#x1b;[3~" aria-label="Delete">Del</button>
+        <button class="key" type="button" data-seq="&#x1b;[A" aria-label="Up arrow">↑</button>
+        <button class="key" type="button" data-seq="&#x1b;[B" aria-label="Down arrow">↓</button>
+        <button class="key" type="button" data-seq="&#x1b;[D" aria-label="Left arrow">←</button>
+        <button class="key" type="button" data-seq="&#x1b;[C" aria-label="Right arrow">→</button>
+      </div>
+      <div class="keys-row keys-chars">
+        <button class="key" type="button" data-char="!">!</button>
+        <button class="key" type="button" data-char="&quot;">"</button>
+        <button class="key" type="button" data-char="#">#</button>
+        <button class="key" type="button" data-char="$">$</button>
+        <button class="key" type="button" data-char="%">%</button>
+        <button class="key" type="button" data-char="&amp;">&amp;</button>
+        <button class="key" type="button" data-char="'">'</button>
+        <button class="key" type="button" data-char="(">(</button>
+        <button class="key" type="button" data-char=")">)</button>
+        <button class="key" type="button" data-char="*">*</button>
+        <button class="key" type="button" data-char="+">+</button>
+        <button class="key" type="button" data-char=",">,</button>
+        <button class="key" type="button" data-char="-">-</button>
+        <button class="key" type="button" data-char=".">.</button>
+        <button class="key" type="button" data-char="/">/</button>
+        <button class="key" type="button" data-char=":">:</button>
+        <button class="key" type="button" data-char=";">;</button>
+        <button class="key" type="button" data-char="&lt;">&lt;</button>
+        <button class="key" type="button" data-char="=">=</button>
+        <button class="key" type="button" data-char="&gt;">&gt;</button>
+        <button class="key" type="button" data-char="?">?</button>
+        <button class="key" type="button" data-char="@">@</button>
+        <button class="key" type="button" data-char="[">[</button>
+        <button class="key" type="button" data-char="&#x5c;">\</button>
+        <button class="key" type="button" data-char="]">]</button>
+        <button class="key" type="button" data-char="^">^</button>
+        <button class="key" type="button" data-char="_">_</button>
+        <button class="key" type="button" data-char="`">`</button>
+        <button class="key" type="button" data-char="{">{</button>
+        <button class="key" type="button" data-char="|">|</button>
+        <button class="key" type="button" data-char="}">}</button>
+        <button class="key" type="button" data-char="~">~</button>
+        <button class="key wide" type="button" data-char=" ">Space</button>
+      </div>
+    </div>
   </main>
 
   <section id="login" class="login" aria-labelledby="login-title">
@@ -43,11 +103,23 @@
       <input id="totp" inputmode="numeric" autocomplete="one-time-code"
              pattern="[0-9]*" maxlength="6" placeholder="000000" required>
 
-      <div id="token-row">
-        <label for="token">Access token (если открыто не из Telegram)</label>
-        <input id="token" type="password" autocomplete="off"
-               placeholder="токен из terminal.env">
-      </div>
+      <details id="challenge-details" class="token-details" open>
+        <summary>Код в Telegram (бесплатно, вместо токена)</summary>
+        <div id="challenge-row" class="challenge-row">
+          <button id="send-challenge" class="ghost" type="button">Получить код</button>
+          <label for="challenge">Код из сообщения бота</label>
+          <input id="challenge" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9]*" maxlength="6" placeholder="000000">
+        </div>
+      </details>
+      <details id="token-details" class="token-details">
+        <summary>Токен доступа (необязательно)</summary>
+        <div id="token-row">
+          <label for="token">Токен из terminal.env — только для входа вне Telegram</label>
+          <input id="token" type="password" autocomplete="off"
+                 placeholder="можно не вводить: достаточно кода TOTP">
+        </div>
+      </details>
 
       <label id="root-row" class="check" hidden>
         <input id="root" type="checkbox">
