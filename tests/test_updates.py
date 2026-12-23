@@ -1,4 +1,4 @@
-"""Проверка обновлений StackSentry без GitHub Releases."""
+"""Проверка обновлений StackSentry по ветке release."""
 
 from __future__ import annotations
 

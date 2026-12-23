@@ -20,10 +20,11 @@ require confirmation and are available to the administrator only.
 - **Mini App**: overview, charts, subscriptions, maintenance, terminal, RU/EN, 3 themes.
 - **Security**: a dedicated user, a narrow sudoers list, 2FA, audit, masked secrets.
 
-Current version: **1.27.0**. Stable branch: `release`; development: `main`.
+Current version: **1.28.0**. Stable branch: `release`; development: `main`.
 Updates come from `release`: the “Check for updates” button in the bot, the Help
-section in the Mini App, or `sudo stacksentry-menu update-check`. GitHub Releases
-are not used.
+section in the Mini App, or `sudo stacksentry-menu update-check`.
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases) hold offline
+archives for Linux and `SHA256SUMS`.
 
 One-command install on Linux:
 
@@ -31,8 +32,10 @@ One-command install on Linux:
 bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
-Other ways, per-OS local installers and all flags are in
-[docs/INSTALL.md](docs/INSTALL.md) (Russian).
+Offline install (no package downloads from the network) comes from
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases): an archive
+for your OS and `SHA256SUMS`. Other ways, per-OS local installers and all flags
+are in [docs/INSTALL.md](docs/INSTALL.md) (Russian).
 
 ## Contents
 
@@ -71,9 +74,9 @@ matters to Telegram and stays quiet when everything is fine.
 | **Panels** | API for 3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline; others detected as service/port/process |
 | **Alerts** | hysteresis and cooldown, false-positive learning, 10/30/60/180 minute snooze, warning→critical escalation, inbound traffic and TLS certificate checks; restart and log buttons right on the alert |
 | **Actions** | service and panel core restart, package updates, OS release upgrade (APT), reboot, allow-listed commands |
-| **Updates** | `release` check and an “Update StackSentry” button with confirmation and 2FA; no GitHub Releases |
+| **Updates** | `release` check and an “Update StackSentry” button with confirmation and 2FA; offline archives and `SHA256SUMS` in GitHub Releases |
 | **History** | hourly CPU/RAM/disk averages for 24 hours, 7 or 30 days; p95, peaks and sparklines |
-| **Install** | one command or a local installer for your OS; adaptive wizard, unattended mode, self-check |
+| **Install** | one command, a local installer for your OS, or an offline archive from GitHub Releases; adaptive wizard, unattended mode, self-check |
 | **Multi-server** | lightweight agent on other servers, node overview in the bot and Mini App, alerts about offline nodes and services |
 | **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, nodes, history, maintenance, diagnostics, terminal and Help; charts, drill-downs, subscription filters and export, search, RU/EN language |
 | **Terminal** | `stacksentry-menu` handles settings, diagnostics, restart, log and update; secrets are masked |
@@ -1124,7 +1127,8 @@ More in [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 - SemVer; the current version lives in `stacksentry/__init__.py` and `/version`.
 - Stable branch: `release`; development: `main`. `release` is updated
   automatically after green CI in `main` (workflow `release.yml`).
-- GitHub Releases and tags are **not published**: updates come from `release`.
+- GitHub Releases hold offline archives for Linux and `SHA256SUMS` (tag
+  `v<version>`); update checks and installs still come from `release`.
 - Check for updates: the “🔄 Check for updates” button in Help, the Mini App
   Help tab, `sudo stacksentry-menu update-check`, or `/updatecheck`.
 - When an update exists, the bot shows “⬆️ Update StackSentry”. It requires
