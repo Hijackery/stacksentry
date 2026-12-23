@@ -747,6 +747,9 @@ cmd_update() {
     case "$mode" in
         *[2367]) die "$installer доступен на запись группе/другим" ;;
     esac
+    if ! bash -n "$installer" 2>/dev/null; then
+        die "$installer повреждён (синтаксическая ошибка). Скопируйте свежий install.sh из релиза и повторите."
+    fi
 
     local sha ref
     { read -r sha; read -r ref; } < <(read_update_pin) || true

@@ -288,7 +288,8 @@ def test_installer_installs_doctor_command() -> None:
 def test_installer_keeps_local_copy_for_xui_menu_update() -> None:
     """`stacksentry-menu update` берёт установщик рядом с ботом, а не только из сети."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert '"$SOURCE_DIR/install.sh" "$PREFIX/install.sh"' in text
+    assert 'cp "$SOURCE_DIR/install.sh" "$_installer_tmp"' in text
+    assert 'mv -f "$_installer_tmp" "$PREFIX/install.sh"' in text
 
 
 def test_installer_never_asks_to_dump_env_to_terminal() -> None:
@@ -972,3 +973,11 @@ def test_self_update_works_without_manual_pin() -> None:
     assert "unpinned" in ctl
     assert "Пин SHA256 не задан" in menu
     assert "--sha256" in ctl and "--sha256" in menu
+
+
+def test_installer_self_copy_is_atomic() -> None:
+    """Обновление install.sh не перезаписывает работающий скрипт на месте."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert 'mktemp "$PREFIX/.install.sh.XXXXXX"' in text
+    assert 'mv -f "$_installer_tmp" "$PREFIX/install.sh"' in text
+    assert 'cp -a "$SOURCE_DIR/install.sh" "$PREFIX/install.sh"' not in text

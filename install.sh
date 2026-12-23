@@ -1850,7 +1850,17 @@ else
 fi
 # Копия установщика лежит рядом с ботом: `stacksentry-menu update` берёт её локально
 # и обновляет сама себя при каждом запуске.
-cp -a "$SOURCE_DIR/install.sh" "$PREFIX/install.sh" 2>/dev/null || true
+_installer_tmp="$(mktemp "$PREFIX/.install.sh.XXXXXX")" 2>/dev/null || _installer_tmp=""
+if [ -n "$_installer_tmp" ]; then
+    if cp "$SOURCE_DIR/install.sh" "$_installer_tmp" 2>/dev/null; then
+        chmod 644 "$_installer_tmp" 2>/dev/null || true
+        # Атомарная замена: работающий bash читает старый inode и не ломается
+        # на середине скрипта во время обновления самого себя.
+        mv -f "$_installer_tmp" "$PREFIX/install.sh" 2>/dev/null || rm -f "$_installer_tmp"
+    else
+        rm -f "$_installer_tmp"
+    fi
+fi
 cp -a "$SOURCE_DIR/requirements.txt" \
     "$SOURCE_DIR/pyproject.toml" "$SOURCE_DIR/README.md" "$SOURCE_DIR/.env.example" \
     "$PREFIX/" 2>/dev/null || true
