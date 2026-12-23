@@ -44,8 +44,8 @@ test:
 	$(PYTEST) -q
 
 shellcheck:
-	bash -n install.sh install/stacksentry-ctl install/stacksentry-menu
-	shellcheck install.sh install/stacksentry-ctl install/stacksentry-menu
+	bash -n install.sh install-agent.sh install/stacksentry-ctl install/stacksentry-menu
+	shellcheck install.sh install-agent.sh install/stacksentry-ctl install/stacksentry-menu
 
 sudoers:
 	sudo visudo -cf install/stacksentry-sudoers

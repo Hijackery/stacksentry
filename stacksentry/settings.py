@@ -236,6 +236,20 @@ class Settings:
     report_chat_id: int | None = None
     report_format: str = "text"
 
+    #: Мультисерверность: имя узла и приём снимков от агентов.
+    node_name: str = "local"
+    agent_api_enabled: bool = False
+    agent_tokens: str = ""
+    #: Настройки лёгкого агента (читает stacksentry.agent).
+    agent_central_url: str = ""
+    agent_token: str = ""
+    agent_node_name: str = ""
+    agent_interval: int = 60
+    agent_verify_tls: bool = True
+    agent_ca_bundle: str = ""
+    agent_services: tuple[str, ...] = ("x-ui", "fail2ban")
+    agent_disk_path: str = "/"
+
     #: Дополнительные проверки инфраструктуры.
     inode_warn: float = 85.0
     inode_crit: float = 95.0
@@ -406,6 +420,17 @@ def _build_settings() -> Settings:
         report_interval_hours=env_int("REPORT_INTERVAL_HOURS", 0, minimum=0),
         report_chat_id=env_int("REPORT_CHAT_ID", 0) or None,
         report_format=env_str("REPORT_FORMAT", "text").strip().lower() or "text",
+        node_name=env_str("NODE_NAME", "local").strip() or "local",
+        agent_api_enabled=env_bool("AGENT_API_ENABLED", False),
+        agent_tokens=env_str("AGENT_TOKENS").strip(),
+        agent_central_url=env_str("AGENT_CENTRAL_URL").strip().rstrip("/"),
+        agent_token=env_str("AGENT_TOKEN").strip(),
+        agent_node_name=env_str("AGENT_NODE_NAME").strip(),
+        agent_interval=env_int("AGENT_INTERVAL", 60, minimum=15),
+        agent_verify_tls=env_bool("AGENT_VERIFY_TLS", True),
+        agent_ca_bundle=env_str("AGENT_CA_BUNDLE").strip(),
+        agent_services=tuple(env_str_list("AGENT_SERVICES", ["x-ui", "fail2ban"])),
+        agent_disk_path=env_str("AGENT_DISK_PATH", "/").strip() or "/",
         inode_warn=env_float("INODE_WARN", 85.0),
         inode_crit=env_float("INODE_CRIT", 95.0),
         check_failed_units=env_bool("CHECK_FAILED_UNITS", True),
@@ -698,4 +723,63 @@ def _validate(settings: Settings) -> list[str]:
         problems.append("REPORT_TIME: ожидается время HH:MM, например 09:00")
     if settings.report_format not in {"text", "json", "csv"}:
         problems.append("REPORT_FORMAT: поддерживаются text, json и csv")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", settings.node_name):
+        problems.append(
+            "NODE_NAME: буквы, цифры, точка, дефис или подчёркивание, до 32 символов"
+        )
+    agent_problems = _agent_problems(settings)
+    problems.extend(agent_problems)
+    return problems
+
+
+def _agent_problems(settings: Settings) -> list[str]:
+    """Проверка токенов и адреса агента, если они заданы."""
+    problems: list[str] = []
+    if settings.agent_tokens:
+        seen: set[str] = set()
+        for item in settings.agent_tokens.replace(";", ",").split(","):
+            entry = item.strip()
+            if not entry:
+                continue
+            node, sep, token = entry.partition("=")
+            node = node.strip()
+            if (
+                not sep
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", node)
+                or len(token.strip()) < 16
+            ):
+                problems.append(
+                    "AGENT_TOKENS: нужны пары узел=токен, токен не короче 16 символов"
+                )
+                break
+            if node in seen:
+                problems.append(f"AGENT_TOKENS: узел {node!r} указан дважды")
+                break
+            seen.add(node)
+    if settings.agent_api_enabled and not settings.agent_tokens:
+        problems.append(
+            "AGENT_API_ENABLED=1, но AGENT_TOKENS пуст — агенту не с чем войти"
+        )
+    if settings.agent_central_url:
+        if not settings.agent_central_url.startswith(("https://", "http://")):
+            problems.append("AGENT_CENTRAL_URL должен начинаться с https://")
+        elif settings.agent_central_url.startswith("http://") and not _url_is_loopback(
+            settings.agent_central_url
+        ):
+            problems.append(
+                "AGENT_CENTRAL_URL должен использовать https:// "
+                "(http допустим только для localhost)"
+            )
+        if len(settings.agent_token) < 16:
+            problems.append(
+                "AGENT_CENTRAL_URL задан, но AGENT_TOKEN пуст или короче 16 символов"
+            )
+    if (
+        not settings.agent_verify_tls
+        and settings.agent_central_url
+        and not _url_is_loopback(settings.agent_central_url)
+    ):
+        problems.append("AGENT_VERIFY_TLS=0 допустим только для localhost")
+    if settings.agent_ca_bundle and not Path(settings.agent_ca_bundle).is_file():
+        problems.append(f"AGENT_CA_BUNDLE={settings.agent_ca_bundle}: файл не найден")
     return problems

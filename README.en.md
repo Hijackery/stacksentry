@@ -19,6 +19,7 @@ Features:
   Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline);
 - threshold alerts, disk and subscription forecasts, incident timeline;
 - scheduled report in Telegram: server summary, JSON or CSV as a file;
+- multi-server: a lightweight agent on other servers and snapshot intake;
 - Mini App: overview, server, services, panel, traffic, subscriptions, history,
   maintenance, diagnostics, audit, alerts, terminal, help (RU/EN, 3 themes);
 - encrypted backup and restore (file, clipboard, screen, Telegram, S3)
@@ -28,7 +29,7 @@ Features:
 - safe `/run` commands, audit log and secret masking;
 - `stacksentry-menu` console menu with arrow-key navigation.
 
-Current version: **1.24.0**. [Documentation](docs/README.md) ·
+Current version: **1.25.0**. [Documentation](docs/README.md) ·
 [Security policy](SECURITY.md).
 Updates come from `main`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo stacksentry-menu update-check`.
@@ -635,6 +636,46 @@ alerts, traffic and subscriptions. Data is masked the same way as in the Mini Ap
 | `REPORT_INTERVAL_HOURS` | interval in hours (`1` and more); `0`: once a day at `REPORT_TIME` |
 | `REPORT_CHAT_ID` | chat for the report; empty: digest chat, `ALERT_CHAT_ID`, or admin private chats |
 | `REPORT_FORMAT` | `text`: short message; `json` or `csv`: message plus a file with full data |
+
+### Multi-server and agents
+
+The central server can accept metric and service snapshots from lightweight
+agents on other servers and show them in the node overview. Each node has
+its own token; traffic is HTTPS only with TLS verification, requests are
+signed and protected from replays. The local server always stays one of the
+nodes.
+
+| Key | Meaning |
+|---|---|
+| `NODE_NAME` | name of this server in the node overview |
+| `AGENT_API_ENABLED` | `1`: accept agent snapshots at `/api/agent/snapshot` |
+| `AGENT_TOKENS` | `node=token` pairs, comma-separated; each agent has its own token |
+| `AGENT_CENTRAL_URL` | central StackSentry URL (`https://`) for the agent |
+| `AGENT_TOKEN` | this node token from the central `AGENT_TOKENS` |
+| `AGENT_NODE_NAME` | node name on the central server; empty: hostname |
+| `AGENT_INTERVAL` | snapshot interval, seconds (minimum 15) |
+| `AGENT_VERIFY_TLS` | verify the central TLS certificate (`false` only for localhost) |
+| `AGENT_CA_BUNDLE` | custom CA certificate (PEM) for the central server |
+| `AGENT_SERVICES` | services to watch by the agent, comma-separated |
+| `AGENT_DISK_PATH` | disk path checked by the agent |
+
+Agent installation on a remote server (needs `python3` and `python3-venv`):
+
+```bash
+# 1. On the central server enable intake and add a node with a token:
+#    AGENT_API_ENABLED=1
+#    AGENT_TOKENS=vps2=long-random-token
+# 2. On the remote server:
+curl -fsSLo /tmp/install-agent.sh \
+  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install-agent.sh
+sudo bash /tmp/install-agent.sh --central https://panel.example.com \
+  --token 'long-random-token' --node vps2
+```
+
+The agent is installed to `/opt/stacksentry-agent`, its settings live in
+`/etc/stacksentry-agent.env`, the service is `stacksentry-agent.service`.
+Check: `journalctl -u stacksentry-agent -n 30` or
+`sudo /opt/stacksentry-agent/.venv/bin/python -m stacksentry.agent --once`.
 
 ### Panel and access
 
