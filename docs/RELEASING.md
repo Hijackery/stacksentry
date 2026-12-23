@@ -1,8 +1,9 @@
 # Версии и обновление
 
 StackSentry использует Semantic Versioning для номера версии. Стабильная
-версия находится в ветке `release`, разработка — в `main`. GitHub Releases
-и теги не публикуются.
+версия находится в ветке `release`, разработка — в `main`. Workflow
+`release.yml` публикует GitHub Release с тегом `v<версия>`: офлайн-архивы
+для Linux и файл `SHA256SUMS`.
 
 ## Ветки
 
@@ -19,6 +20,17 @@ Workflow `.github/workflows/release.yml` срабатывает после ус�
 `main` (а также вручную через `workflow_dispatch`) и сдвигает `release` на
 проверенный commit `main`. Ветку `release` не правят вручную: иначе она
 разойдётся с `main` и следующий сдвиг не сможет быть fast-forward.
+
+## GitHub Releases и офлайн-архивы
+
+После сдвига `release` тот же workflow собирает офлайн-архивы для пяти
+семейств Linux (debian, fedora, arch, opensuse, alpine) и создаёт (или
+обновляет) GitHub Release с тегом `v<версия>` из `stacksentry/__init__.py`.
+В архив входят код, установщики и папка `wheels/` с Python-пакетами; к релизу
+прилагается `SHA256SUMS` и отдельные файлы `.tar.gz.sha256`.
+
+Проверка и установка обновлений при этом по-прежнему идут по ветке `release`:
+GitHub Releases нужны только для офлайн-установки и проверки суммы.
 
 ## Где видна версия
 
@@ -96,6 +108,6 @@ sudo bash /opt/stacksentry/install.sh --yes --update --ref release
 ## Поддержка версий
 
 Поддерживается ветка `release`; исправления попадают в `main`, после зелёного
-CI — в `release`, и становятся доступны кнопкой проверки обновлений. Отдельные
-патч-релизы и GitHub Releases не выпускаются. Политика безопасности описана в
-[SECURITY.md](../SECURITY.md).
+CI — в `release`, и становятся доступны кнопкой проверки обновлений. GitHub
+Release с офлайн-архивами обновляется автоматически под текущую версию.
+Политика безопасности описана в [SECURITY.md](../SECURITY.md).

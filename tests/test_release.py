@@ -102,3 +102,49 @@ def test_readme_mentions_release_and_installers() -> None:
         assert "release/install.sh" in text
         assert "installers/debian.sh" in text
         assert "docs/INSTALL.md" in text
+
+
+def test_release_workflow_builds_offline_archives() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    for distro in ("debian", "fedora", "arch", "opensuse", "alpine"):
+        assert f"distro: {distro}" in text, f"нет матрицы для {distro}"
+        assert f"offline-{distro}" in text or "offline-${{ matrix.distro }}" in text
+    assert "pip download" in text
+    assert "manylinux2014_x86_64" in text
+    assert "musllinux_1_2_x86_64" in text
+    assert "requirements-offline.txt" in text
+    assert "sha256sum" in text
+    assert "SHA256SUMS" in text
+    assert "gh release create" in text
+    assert "gh release upload" in text
+
+
+def test_install_sh_supports_offline_wheels() -> None:
+    text = (BASE_DIR / "install.sh").read_text(encoding="utf-8")
+    assert 'WHEELS_DIR="$SOURCE_DIR/wheels"' in text
+    assert "--no-index" in text
+    assert "--find-links" in text
+    assert "requirements-offline.txt" in text
+
+
+def test_distro_installers_skip_packages_for_local_copy() -> None:
+    for name in EXPECTED_INSTALLERS:
+        text = (INSTALLERS / name).read_text(encoding="utf-8")
+        assert "HAS_LOCAL" in text
+        assert "HAS_PYTHON" in text
+        assert "import venv, ensurepip" in text
+
+
+def test_install_guide_describes_offline_releases() -> None:
+    text = (BASE_DIR / "docs" / "INSTALL.md").read_text(encoding="utf-8")
+    assert "GitHub Releases" in text
+    assert "SHA256SUMS" in text
+    for distro in ("debian", "fedora", "arch", "opensuse", "alpine"):
+        assert f"stacksentry-<версия>-{distro}-x86_64.tar.gz" in text
+
+
+def test_readme_mentions_offline_releases() -> None:
+    for name in ("README.md", "README.en.md"):
+        text = (BASE_DIR / name).read_text(encoding="utf-8")
+        assert "SHA256SUMS" in text
+        assert "releases" in text.lower()

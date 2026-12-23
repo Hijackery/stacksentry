@@ -954,6 +954,19 @@ EOF
 fi
 ok "Исходники: $SOURCE_DIR"
 
+# Офлайн-архив из GitHub Releases несёт готовые Python-пакеты в wheels/:
+# тогда pip ставит их без сети. Обычная установка wheelhouse не содержит.
+WHEELS_DIR=""
+if [ -d "$SOURCE_DIR/wheels" ] \
+    && find "$SOURCE_DIR/wheels" -maxdepth 1 -name '*.whl' -print -quit 2>/dev/null | grep -q .; then
+    WHEELS_DIR="$SOURCE_DIR/wheels"
+fi
+OFFLINE=0
+if [ -n "$WHEELS_DIR" ]; then
+    OFFLINE=1
+    ok "Офлайн-режим: зависимости ставятся из $WHEELS_DIR"
+fi
+
 # Commit установленной версии нужен кнопке «Проверить обновления». В tar.gz
 # его нет, поэтому спрашиваем GitHub API (для git-клона достаточно rev-parse).
 source_commit() {
@@ -991,7 +1004,7 @@ fi
 
 step "Ставим системные зависимости"
 
-if [ -n "$PKG_UPDATE" ]; then
+if [ -n "$PKG_UPDATE" ] && [ "$OFFLINE" -eq 0 ]; then
     info "обновляем индекс пакетов…"
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive $PKG_UPDATE >/dev/null 2>&1 \
@@ -1841,6 +1854,7 @@ cp -a "$SOURCE_DIR/install.sh" "$PREFIX/install.sh" 2>/dev/null || true
 cp -a "$SOURCE_DIR/requirements.txt" \
     "$SOURCE_DIR/pyproject.toml" "$SOURCE_DIR/README.md" "$SOURCE_DIR/.env.example" \
     "$PREFIX/" 2>/dev/null || true
+cp -a "$SOURCE_DIR/requirements-offline.txt" "$PREFIX/" 2>/dev/null || true
 # Код и venv — только root: иначе скомпрометированный бот перепишет сам себя
 # и переживёт рестарт. Сервисному пользователю принадлежит лишь изменяемое
 # состояние: база и логи (это ровно то, что разрешает юнит).
@@ -1890,11 +1904,22 @@ if [ ! -x "$PREFIX/.venv/bin/python" ]; then
 else
     info "Окружение уже есть, обновляем пакеты"
 fi
-"$PREFIX/.venv/bin/pip" install -q --upgrade pip >/dev/null 2>&1 \
-    || warn "Не удалось обновить pip, продолжаем"
-info "python-telegram-bot, httpx, psutil…"
-"$PREFIX/.venv/bin/pip" install -q -r "$PREFIX/requirements.txt" >/dev/null 2>&1 \
-    || fail "Не удалось поставить зависимости из requirements.txt"
+if [ "$OFFLINE" -eq 1 ]; then
+    info "Ставлю зависимости из локального wheelhouse (без интернета)…"
+    REQ_FILE="$PREFIX/requirements.txt"
+    if [ -f "$SOURCE_DIR/requirements-offline.txt" ]; then
+        REQ_FILE="$SOURCE_DIR/requirements-offline.txt"
+    fi
+    "$PREFIX/.venv/bin/pip" install -q --no-index --find-links "$WHEELS_DIR" \
+        -r "$REQ_FILE" >/dev/null 2>&1 \
+        || fail "Не удалось поставить зависимости из локального wheelhouse ($WHEELS_DIR)"
+else
+    "$PREFIX/.venv/bin/pip" install -q --upgrade pip >/dev/null 2>&1 \
+        || warn "Не удалось обновить pip, продолжаем"
+    info "python-telegram-bot, httpx, psutil…"
+    "$PREFIX/.venv/bin/pip" install -q -r "$PREFIX/requirements.txt" >/dev/null 2>&1 \
+        || fail "Не удалось поставить зависимости из requirements.txt"
+fi
 "$PREFIX/.venv/bin/python" -c 'import telegram, httpx, psutil, dotenv' \
     || fail "Зависимости установились, но не импортируются — проверьте venv"
 # umask 077 нужен для секретов, но venv создаётся уже после него и получил бы

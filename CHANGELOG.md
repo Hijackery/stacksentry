@@ -1,11 +1,36 @@
 # История изменений / Changelog
 
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
-GitHub Releases и теги не публикуются: стабильная версия в ветке `release`,
-разработка — в `main`. Ветка `release` обновляется автоматически после зелёного
-CI в `main`. Версия хранится в `stacksentry/__init__.py`. Обновление запускается кнопкой «Проверить обновления»
+Стабильная версия в ветке `release`, разработка — в `main`. Ветка `release`
+обновляется автоматически после зелёного CI в `main`. Версия хранится в
+`stacksentry/__init__.py`. Workflow `release.yml` публикует GitHub Release с
+тегом `v<версия>`: офлайн-архивы для Linux и файл `SHA256SUMS`. Обновление запускается кнопкой «Проверить обновления»
 в боте, `sudo stacksentry-menu update` (пункт 24) или повторный запуск
 установщика; подробности в [docs/RELEASING.md](docs/RELEASING.md).
+
+## [1.28.0] (2026-12-23)
+
+### Added
+
+- GitHub Releases: workflow `release.yml` после сдвига ветки `release` собирает
+  офлайн-архивы для Debian/Ubuntu, Fedora/RHEL, Arch, openSUSE и Alpine
+  (x86_64) и публикует релиз с тегом `v<версия>`. В архиве — код, установщики и
+  папка `wheels/` с Python-пакетами (Python 3.10–3.13; для Alpine — musl,
+  без extras `uvicorn`).
+- Контрольные суммы: у каждого архива есть файл `.tar.gz.sha256`, а к релизу
+  прилагается общий `SHA256SUMS`.
+- `install.sh` ищет папку `wheels/` рядом с исходниками и в офлайн-режиме
+  ставит зависимости через `pip --no-index --find-links` без интернета.
+- Установщики дистрибутивов пропускают `apt`/`dnf`/`pacman`/`apk`/`zypper`,
+  если рядом лежит локальная копия и Python с `venv` уже есть.
+
+### Changed
+
+- `docs/INSTALL.md`: раздел про офлайн-установку из GitHub Releases, выбор
+  архива и проверку SHA-256.
+- README (ru/en), `docs/RELEASING.md`, `docs/README.md` и `CHANGELOG.md`:
+  GitHub Releases теперь публикуются (офлайн-архивы), обновления по-прежнему
+  идут по ветке `release`.
 
 ## [1.27.0] (2026-12-23)
 
@@ -125,7 +150,7 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ## [Unreleased]
 
-Пока нет изменений после 1.27.0.
+Пока нет изменений после 1.28.0.
 
 ## [1.23.1] (2026-12-22)
 

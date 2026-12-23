@@ -97,6 +97,47 @@ sudo bash /tmp/stacksentry-debian.sh
 универсальным `install.sh`: он сам определяет пакетный менеджер и
 менеджер служб.
 
+## Офлайн-установка из GitHub Releases
+
+Если серверу нельзя (или не хочется) скачивать пакеты Python из интернета,
+возьмите готовый офлайн-архив со страницы
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases).
+Тег релиза — `v<версия>`. В архиве есть код, установщики и папка `wheels/` с
+Python-пакетами: для glibc — Python 3.10–3.13, для Alpine (musl) — 3.11–3.13.
+
+| ОС | Файл |
+|---|---|
+| Debian, Ubuntu и производные | `stacksentry-<версия>-debian-x86_64.tar.gz` |
+| Fedora, RHEL, Rocky, AlmaLinux | `stacksentry-<версия>-fedora-x86_64.tar.gz` |
+| Arch Linux, Manjaro | `stacksentry-<версия>-arch-x86_64.tar.gz` |
+| openSUSE, SLES | `stacksentry-<версия>-opensuse-x86_64.tar.gz` |
+| Alpine Linux | `stacksentry-<версия>-alpine-x86_64.tar.gz` |
+
+Установка (пример для Debian/Ubuntu):
+
+```bash
+# скачайте в одну папку архив для своей ОС, SHA256SUMS и файл .sha256
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf stacksentry-1.28.0-debian-x86_64.tar.gz
+cd stacksentry-1.28.0-debian-x86_64
+sudo bash installers/debian.sh
+```
+
+Что важно знать:
+
+- Сверяйте SHA-256: общий файл `SHA256SUMS` и отдельный
+  `<архив>.tar.gz.sha256`. Если сумма не совпала, архив не ставьте.
+- Нужен Python 3.10+ с модулем `venv` (в Debian/Ubuntu это пакет
+  `python3-venv`). Офлайн-режим не ставит системные пакеты из сети: если
+  Python или `venv` нет, установите их заранее.
+- Если локальная копия и Python с `venv` уже есть, установщик дистрибутива
+  пропускает `apt`/`dnf`/`pacman`/`apk`/`zypper` и сразу запускает
+  `install.sh`. Python-пакеты ставятся из `wheels/` через
+  `pip --no-index --find-links` без интернета.
+- На Alpine `uvicorn` ставится без extras (`uvloop` и `httptools`), Mini App
+  работает на стандартном `h11`.
+- Telegram API всё равно нужен: без сети бот работать не может.
+
 ## Что спросит мастер
 
 Мастер задаёт вопросы до установки зависимостей, читает их с терминала

@@ -32,10 +32,24 @@ esac
 
 command -v apk >/dev/null 2>&1 || fail "не найден apk"
 
-say "Ставлю bash, Python, venv и curl…"
-apk add --no-cache bash python3 py3-pip py3-virtualenv ca-certificates curl tar gzip
-
+HAS_LOCAL=0
 if [ -f "$SCRIPT_DIR/../stacksentry/app.py" ] && [ -f "$SCRIPT_DIR/../install.sh" ]; then
+    HAS_LOCAL=1
+fi
+HAS_PYTHON=0
+if command -v python3 >/dev/null 2>&1 \
+    && python3 -c 'import venv, ensurepip' >/dev/null 2>&1; then
+    HAS_PYTHON=1
+fi
+
+if [ "$HAS_LOCAL" -eq 1 ] && [ "$HAS_PYTHON" -eq 1 ]; then
+    say "Локальная копия и Python с venv уже есть — пакеты из сети не ставлю."
+else
+    say "Ставлю bash, Python, venv и curl…"
+    apk add --no-cache bash python3 py3-pip py3-virtualenv ca-certificates curl tar gzip
+fi
+
+if [ "$HAS_LOCAL" -eq 1 ]; then
     say "Использую локальную копию install.sh из репозитория."
     exec bash "$SCRIPT_DIR/../install.sh" "$@"
 fi
