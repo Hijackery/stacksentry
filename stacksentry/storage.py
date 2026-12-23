@@ -687,6 +687,54 @@ class Storage:
         with self._lock:
             self.conn.execute("DELETE FROM bot_meta WHERE key = ?", (key,))
 
+    # ------------------------------------------------------- агенты (узлы)
+
+    def set_node_snapshot(
+        self,
+        node: str,
+        payload: dict[str, Any],
+        *,
+        received_at: float | None = None,
+    ) -> None:
+        """Снимок удалённого узла от агента: последний пришёл — старый заменил."""
+        data = dict(payload)
+        data["node"] = node
+        data["received_at"] = time.time() if received_at is None else received_at
+        self.set_meta(
+            f"node:{node}",
+            json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+        )
+
+    def get_node_snapshot(self, node: str) -> dict[str, Any] | None:
+        raw = self.get_meta(f"node:{node}")
+        if not raw:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def list_node_snapshots(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT key, value FROM bot_meta WHERE key LIKE 'node:%'"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                value = json.loads(str(row["value"]))
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                value.setdefault("node", str(row["key"])[5:])
+                result.append(value)
+        result.sort(key=lambda item: str(item.get("node", "")))
+        return result
+
+    def delete_node_snapshot(self, node: str) -> None:
+        self.delete_meta(f"node:{node}")
+
     def set_job_status(
         self,
         name: str,

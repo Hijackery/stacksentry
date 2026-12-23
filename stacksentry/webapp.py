@@ -46,6 +46,13 @@ from .backup import (
     table_counts,
     telegram_send,
 )
+from .cluster import (
+    AGENT_MAX_BODY,
+    AGENT_REPLAY_TTL,
+    parse_agent_tokens,
+    sanitize_agent_snapshot,
+    verify_agent_request,
+)
 from .masking import (
     _mask_id_params,
     mask_telegram_id,
@@ -726,6 +733,20 @@ class UpdateCancelRequest(BaseModel):
     id: str = Field(default="", max_length=64)
 
 
+def _audit_agent(storage: Storage, node: str, *, ok: bool, result: str) -> None:
+    """Пишет в аудит приём снимка агента; токен в запись не попадает."""
+    try:
+        storage.audit(
+            "agent_snapshot",
+            telegram_id=None,
+            params={"node": node or "—"},
+            ok=ok,
+            result=result[:300],
+        )
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("Не удалось записать аудит агента: %s", exc)
+
+
 def create_app(
     config: WebAppConfig,
     *,
@@ -764,6 +785,8 @@ def create_app(
     incident_limiter = RateLimiter(limit=30, window=60.0)
     session_limiter = RateLimiter(limit=30, window=60.0)
     backup_limiter = RateLimiter(limit=10, window=60.0)
+    agent_limiter = RateLimiter(limit=60, window=60.0)
+    agent_ip_limiter = RateLimiter(limit=120, window=60.0)
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
@@ -786,7 +809,7 @@ def create_app(
             config.public_origin
             and request.method == "POST"
             and request.url.path.startswith("/api/")
-            and request.url.path != "/api/session"
+            and request.url.path not in {"/api/session", "/api/agent/snapshot"}
         ):
             cookie = request.cookies.get(COOKIE_NAME, "")
             jti = cookie_jti(config.secret, cookie) if cookie else None
@@ -1795,6 +1818,94 @@ def create_app(
             + len(subscriptions)
         )
         return {"query": query, "groups": groups, "total": total, "limit": limit}
+
+    @app.post("/api/agent/snapshot")
+    async def agent_snapshot(request: Request) -> dict[str, Any]:
+        """Приём снимка от агента: свой токен, подпись, анти-повтор, лимит."""
+        if not config.settings.agent_api_enabled:
+            raise HTTPException(status_code=404, detail="приём агентов выключен")
+        client = request.client.host if request.client else "unknown"
+        moment = time.time()
+        if not agent_ip_limiter.allow(client, now=moment):
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        length = request.headers.get("content-length", "")
+        if length.isdigit() and int(length) > AGENT_MAX_BODY:
+            raise HTTPException(status_code=413, detail="слишком большой запрос")
+        body = await request.body()
+        if len(body) > AGENT_MAX_BODY:
+            raise HTTPException(status_code=413, detail="слишком большой запрос")
+        header = request.headers.get("authorization", "")
+        supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        try:
+            tokens = parse_agent_tokens(config.settings.agent_tokens)
+        except ValueError:
+            tokens = {}
+        matched_node = ""
+        matched_token = ""
+        for node, token in tokens.items():
+            try:
+                same = bool(supplied) and hmac.compare_digest(
+                    supplied.encode("utf-8"), token.encode("utf-8")
+                )
+            except (TypeError, UnicodeError):
+                same = False
+            if same:
+                matched_node, matched_token = node, token
+                break
+        if not matched_node:
+            _audit_agent(
+                storage, "", ok=False, result="неверный или отсутствующий токен"
+            )
+            raise HTTPException(status_code=401, detail="неверный токен агента")
+        if not agent_limiter.allow(f"node:{matched_node}", now=moment):
+            _audit_agent(storage, matched_node, ok=False, result="лимит запросов")
+            raise HTTPException(status_code=429, detail="слишком много запросов")
+        error = verify_agent_request(matched_token, request.headers, body, now=moment)
+        if error:
+            _audit_agent(storage, matched_node, ok=False, result=error)
+            raise HTTPException(status_code=401, detail=error)
+        try:
+            payload: Any = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            _audit_agent(storage, matched_node, ok=False, result="некорректный JSON")
+            raise HTTPException(status_code=400, detail="некорректный JSON") from exc
+        claimed = payload.get("node") if isinstance(payload, dict) else None
+        if claimed and claimed != matched_node:
+            _audit_agent(
+                storage, matched_node, ok=False, result="узел не совпадает с токеном"
+            )
+            raise HTTPException(status_code=403, detail="узел не совпадает с токеном")
+        try:
+            snapshot = sanitize_agent_snapshot(
+                payload, matched_node, received_at=moment
+            )
+        except ValueError as exc:
+            _audit_agent(storage, matched_node, ok=False, result="некорректный снимок")
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        nonce = str(request.headers.get("x-stacksentry-nonce", "")).strip()
+        try:
+            fresh = await asyncio.to_thread(
+                storage.claim_replay,
+                f"agent:{matched_node}:{nonce}",
+                AGENT_REPLAY_TTL,
+            )
+        except sqlite3.Error as exc:
+            raise HTTPException(status_code=503, detail="состояние недоступно") from exc
+        if not fresh:
+            _audit_agent(storage, matched_node, ok=False, result="повтор запроса")
+            raise HTTPException(status_code=409, detail="повтор запроса")
+        try:
+            await asyncio.to_thread(
+                storage.set_node_snapshot, matched_node, snapshot, received_at=moment
+            )
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(
+                status_code=503, detail="не удалось сохранить снимок"
+            ) from exc
+        _audit_agent(
+            storage, matched_node, ok=True, result=f"снимок принят: {len(body)} байт"
+        )
+        return {"ok": True, "node": matched_node, "received_at": moment}
 
     @app.get("/api/report")
     async def report(

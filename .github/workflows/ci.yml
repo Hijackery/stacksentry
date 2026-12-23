@@ -50,11 +50,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends shellcheck
           bash -n install.sh
+          bash -n install-agent.sh
           bash -n install/stacksentry-ctl
           bash -n install/stacksentry-menu
           bash -n install/stacksentry-doctor
           sh -n install/stacksentry-bot.init
-          shellcheck install.sh install/stacksentry-ctl install/stacksentry-menu install/stacksentry-doctor
+          shellcheck install.sh install-agent.sh install/stacksentry-ctl install/stacksentry-menu install/stacksentry-doctor
 
       - name: Синтаксис sudoers
         run: sudo visudo -cf install/stacksentry-sudoers

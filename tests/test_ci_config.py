@@ -30,9 +30,10 @@ def test_ci_checks_install_scripts() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     for command in (
         "bash -n install.sh",
+        "bash -n install-agent.sh",
         "bash -n install/stacksentry-ctl",
         "bash -n install/stacksentry-doctor",
-        "shellcheck install.sh install/stacksentry-ctl",
+        "shellcheck install.sh install-agent.sh install/stacksentry-ctl",
         "visudo -cf install/stacksentry-sudoers",
     ):
         assert command in text, f"CI не проверяет: {command}"

@@ -6,6 +6,26 @@ GitHub Releases и теги не публикуются: актуальная в
 в боте, `sudo stacksentry-menu update` (пункт 24) или повторный запуск
 установщика; подробности в [docs/RELEASING.md](docs/RELEASING.md).
 
+## [1.25.0] (2026-12-23)
+
+### Added
+
+- Мультисерверность: лёгкий агент `python -m stacksentry.agent` собирает
+  метрики и статус служб удалённого сервера и отправляет снимок на
+  центральный StackSentry (`POST /api/agent/snapshot`). Центральный сервер
+  хранит последний снимок каждого узла в `bot_meta`.
+- Безопасность агентов: у каждого узла свой токен (`AGENT_TOKENS`),
+  передача только по HTTPS с проверкой TLS (или loopback http), HMAC-подпись
+  тела запроса, метка времени, защита от повторов через `replay_keys`, лимит
+  запросов, проверка размера тела, очистка данных и аудит запросов.
+- Установщик агента `install-agent.sh`: ставит код в `/opt/stacksentry-agent`,
+  создаёт пользователя, venv, `/etc/stacksentry-agent.env` и службу
+  `stacksentry-agent.service` (или печатает строку для cron).
+- Новые ключи `.env`: `NODE_NAME`, `AGENT_API_ENABLED`, `AGENT_TOKENS`,
+  `AGENT_CENTRAL_URL`, `AGENT_TOKEN`, `AGENT_NODE_NAME`, `AGENT_INTERVAL`,
+  `AGENT_VERIFY_TLS`, `AGENT_CA_BUNDLE`, `AGENT_SERVICES`, `AGENT_DISK_PATH`.
+  Описаны в `.env.example` и README ru/en.
+
 ## [1.24.0] (2026-12-23)
 
 ### Added
@@ -69,7 +89,7 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ## [Unreleased]
 
-Пока нет изменений после 1.24.0.
+Пока нет изменений после 1.25.0.
 
 ## [1.23.1] (2026-12-22)
 
