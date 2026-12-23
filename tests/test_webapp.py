@@ -1910,6 +1910,7 @@ def test_session_ttl_rotation_revokes_previous_cookie(
     new_cookie = client.cookies.get("stacksentry_session")
     assert new_cookie and new_cookie != old_cookie
     assert client.get("/api/status").status_code == 200
+    client.cookies.clear()
     client.cookies.set("stacksentry_session", old_cookie)
     assert client.get("/api/status").status_code == 401
 
