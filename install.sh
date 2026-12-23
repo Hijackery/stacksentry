@@ -743,10 +743,18 @@ migrate_legacy_stacksentry() {
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db"
 
+    if [ -d /etc/stacksentry ] && [ ! -d /etc/vpsentra ]; then
+        cp -a /etc/stacksentry /etc/vpsentra 2>/dev/null || true
+    fi
     rm -f "/etc/systemd/system/${old_service}.service" \
           /etc/systemd/system/stacksentry-terminal.service \
           /etc/systemd/system/stacksentry-self-update.service \
+          /etc/systemd/system/stacksentry-apt-*.service \
+          /etc/systemd/system/stacksentry-release-upgrade.service \
+          /etc/systemd/system/stacksentry-webapp.service \
           "/etc/sudoers.d/${old_service}" \
+          "/etc/sudoers.d/${old_service}.invalid" \
+          /etc/sudoers.d/stacksentry-terminal \
           /etc/stacksentry.conf \
           /etc/init.d/stacksentry-bot \
           /usr/local/bin/stacksentry-menu \
@@ -757,7 +765,11 @@ migrate_legacy_stacksentry() {
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
-    rm -rf "$old_prefix" "$old_state" /etc/stacksentry 2>/dev/null || true
+    rm -rf "$old_prefix" "$old_state" /etc/stacksentry \
+           /var/lib/stacksentry-term /var/lib/stacksentry-shell 2>/dev/null || true
+    for _old_user in stacksentry stacksentry-term stacksentry-shell; do
+        id "$_old_user" >/dev/null 2>&1 && userdel "$_old_user" >/dev/null 2>&1 || true
+    done
     [ "$found" -eq 1 ] && ok "Старая установка stacksentry удалена, токены и state.db сохранены."
 }
 
