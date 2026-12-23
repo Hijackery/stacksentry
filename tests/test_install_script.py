@@ -111,7 +111,7 @@ def test_print_source_shows_default_repository() -> None:
     """По умолчанию источником должен быть реальный репозиторий, не заглушка."""
     result = _run("--print-source")
     assert result.returncode == 0, result.stderr
-    assert "REPO_URL=https://github.com/Hijackery/stacksentry" in result.stdout
+    assert "REPO_URL=https://github.com/Hijackery/vpsentra" in result.stdout
     assert "placeholder=no" in result.stdout
 
 
@@ -656,7 +656,7 @@ def test_service_group_is_not_assumed_to_equal_user() -> None:
 def test_project_renamed_with_legacy_migration() -> None:
     """Новое имя и автоматический перенос старой установки."""
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert 'REPO_NAME="${REPO_NAME:-stacksentry}"' in text
+    assert 'REPO_NAME="${REPO_NAME:-vpsentra}"' in text
     assert "migrate_legacy_install()" in text
     assert "/opt/xui-monitor-bot" in text
     assert "/var/lib/xui-monitor" in text

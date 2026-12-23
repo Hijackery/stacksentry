@@ -19,7 +19,7 @@ body:
     attributes:
       label: Как воспроизвести
       placeholder: |
-        1. sudo bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh)
+        1. sudo bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/main/install.sh)
         2. ...
     validations:
       required: true

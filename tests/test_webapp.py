@@ -1195,7 +1195,7 @@ def test_logs_history_and_update_are_rate_limited(
             remote_date="",
             remote_message="",
             update_available=False,
-            repo="Hijackery/stacksentry",
+            repo="Hijackery/vpsentra",
         ),
     )
     logs = [client.get("/api/logs?service=x-ui").status_code for _ in range(31)]
@@ -1267,7 +1267,7 @@ def test_update_request_creates_spool_and_status(
         remote_date="29.10.2026 10:00 UTC",
         remote_message="Обновление",
         update_available=True,
-        repo="Hijackery/stacksentry",
+        repo="Hijackery/vpsentra",
     )
     monkeypatch.setattr("vpsentra.webapp.check_for_update", lambda **_kw: info)
     app = create_app(
@@ -1509,7 +1509,7 @@ def test_update_endpoint_is_cached_and_health_is_public(
             remote_date="29.10.2026 10:00 UTC",
             remote_message="Обновление",
             update_available=True,
-            repo="Hijackery/stacksentry",
+            repo="Hijackery/vpsentra",
         )
 
     monkeypatch.setattr("vpsentra.webapp.check_for_update", fake_update)

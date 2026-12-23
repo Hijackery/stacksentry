@@ -2,7 +2,7 @@
 #
 # VPSentra — установка на Linux-сервер одной командой.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh | sudo bash
 #
 # Вопросы читаются с терминала (/dev/tty), поэтому пайп не мешает диалогу.
 # Альтернатива, как у 3X-UI:  sudo bash <(curl -fsSL .../install.sh)
@@ -42,7 +42,7 @@ elif { exec 3</dev/tty; } 2>/dev/null; then
 fi
 
 REPO_OWNER="${REPO_OWNER:-Hijackery}"
-REPO_NAME="${REPO_NAME:-stacksentry}"
+REPO_NAME="${REPO_NAME:-vpsentra}"
 REPO_REF="${REPO_REF:-release}"
 REPO_URL="${REPO_URL:-}"
 TARBALL_URL="${TARBALL_URL:-}"

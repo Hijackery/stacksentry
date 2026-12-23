@@ -53,7 +53,7 @@ def test_update_check_reads_release_for_versions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     path = tmp_path / ".vpsentra-install"
-    path.write_text("REF=main\nSHA=old\nREPO=Hijackery/stacksentry\n", encoding="utf-8")
+    path.write_text("REF=main\nSHA=old\nREPO=Hijackery/vpsentra\n", encoding="utf-8")
     calls: list[str] = []
 
     def fake_commit(repo: str, ref: str) -> dict[str, object]:
