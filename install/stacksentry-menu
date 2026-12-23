@@ -750,6 +750,9 @@ cmd_update() {
     if ! bash -n "$installer" 2>/dev/null; then
         die "$installer повреждён (синтаксическая ошибка). Скопируйте свежий install.sh из релиза и повторите."
     fi
+    if ! grep -q '_installer_tmp' "$installer" 2>/dev/null; then
+        die "$installer устарел или повреждён. Восстановите его: sudo bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh) --update --yes"
+    fi
 
     local sha ref
     { read -r sha; read -r ref; } < <(read_update_pin) || true

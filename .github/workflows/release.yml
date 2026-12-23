@@ -42,11 +42,19 @@ jobs:
         include:
           - distro: debian
             family: glibc
+          - distro: ubuntu
+            family: glibc
           - distro: fedora
             family: glibc
           - distro: arch
             family: glibc
           - distro: opensuse
+            family: glibc
+          - distro: void
+            family: glibc
+          - distro: gentoo
+            family: glibc
+          - distro: solus
             family: glibc
           - distro: alpine
             family: musl
