@@ -737,8 +737,8 @@ migrate_legacy_stacksentry() {
         service "$old_service" stop >/dev/null 2>&1 || true
     fi
 
-    [ -f "$ENV_FILE" ] || [ ! -f "$old_prefix/.env" ] \
-        || cp -a "$old_prefix/.env" "$ENV_FILE"
+    [ -f "$PREFIX/.env" ] || [ ! -f "$old_prefix/.env" ] \
+        || cp -a "$old_prefix/.env" "$PREFIX/.env"
     mkdir -p "$STATE_DIR"
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db"
