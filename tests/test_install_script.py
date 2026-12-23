@@ -1055,3 +1055,48 @@ def test_legacy_migration_creates_target_dirs() -> None:
     pos_mkdir = text.index('mkdir -p "$PREFIX" "$STATE_DIR"')
     pos_copy = text.index('cp -a "$old_prefix/.env" "$PREFIX/.env"')
     assert pos_mkdir < pos_copy
+
+
+def test_legacy_install_migration_runs_under_strict_mode(tmp_path: Path) -> None:
+    """migrate_legacy_install тоже не падает при set -u."""
+    import re
+
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    m = re.search(
+        r"migrate_legacy_install\(\) \{\n(.*?)\n\}\n\nmigrate_legacy_install",
+        text,
+        re.DOTALL,
+    )
+    assert m
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    p = fake_bin / "systemctl"
+    p.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+    p.chmod(0o755)
+    for cmd in ("id", "userdel"):
+        q = fake_bin / cmd
+        q.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+        q.chmod(0o755)
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "info() { :; }",
+            "ok() { :; }",
+            "warn() { :; }",
+            f'PREFIX="{tmp_path / "new"}"',
+            f'STATE_DIR="{tmp_path / "state"}"',
+            'SERVICE_USER="vpsentra"',
+            'SERVICE_GROUP="vpsentra"',
+            'WRAPPER_PATH="/usr/local/bin/vpsentra-ctl"',
+            'LEGACY_PREFIX=""',
+            f'PATH="{fake_bin}:$PATH"',
+            "migrate_legacy_install() {",
+            m.group(1),
+            "}",
+            "migrate_legacy_install",
+        ]
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
