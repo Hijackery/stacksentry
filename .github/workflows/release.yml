@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           git checkout -B release origin/main
-          git push origin HEAD:refs/heads/release
+          git push --force origin HEAD:refs/heads/release
 
   offline:
     name: Офлайн-архив ${{ matrix.distro }}
