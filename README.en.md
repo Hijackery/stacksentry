@@ -19,7 +19,7 @@ Features:
   Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline);
 - threshold alerts, disk and subscription forecasts, incident timeline;
 - scheduled report in Telegram: server summary, JSON or CSV as a file;
-- multi-server: a lightweight agent on other servers and snapshot intake;
+- multi-server: a lightweight agent on other servers, node overview (`/nodes` and the Nodes tab in the Mini App) and alerts about offline nodes and services;
 - Mini App: overview, server, services, panel, traffic, subscriptions, history,
   maintenance, diagnostics, audit, alerts, terminal, help (RU/EN, 3 themes);
 - encrypted backup and restore (file, clipboard, screen, Telegram, S3)
@@ -29,7 +29,7 @@ Features:
 - safe `/run` commands, audit log and secret masking;
 - `stacksentry-menu` console menu with arrow-key navigation.
 
-Current version: **1.25.0**. [Documentation](docs/README.md) ·
+Current version: **1.26.0**. [Documentation](docs/README.md) ·
 [Security policy](SECURITY.md).
 Updates come from `main`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo stacksentry-menu update-check`.

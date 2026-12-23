@@ -230,6 +230,7 @@ class MonitorBot(CommandMixin, JobsMixin):
             ("updatecheck", self.cmd_updatecheck),
             ("security", self.cmd_security),
             ("traffic", self.cmd_traffic),
+            ("nodes", self.cmd_nodes),
             ("run", self.cmd_run),
         ):
             app.add_handler(CommandHandler(name, handler))

@@ -12,7 +12,7 @@
   const initData = hash.get("tgWebAppData") || (tg && tg.initData) || "";
   const BASE_TABS = [
     ["overview", "Обзор"], ["server", "Сервер"], ["services", "Службы"], ["panel", "Панель"],
-    ["traffic", "Трафик"], ["subs", "Подписки"], ["history", "История"],
+    ["traffic", "Трафик"], ["subs", "Подписки"], ["nodes", "Узлы"], ["history", "История"],
     ["maintenance", "Обслуживание"], ["diag", "Диагностика"], ["audit", "Аудит"], ["alerts", "Алерты"], ["help", "Помощь"],
   ];
   function readPins() {
@@ -126,6 +126,9 @@
     alertsData: null,
     alertsError: "",
     alertsToken: 0,
+    nodesData: null,
+    nodesError: "",
+    nodesToken: 0,
     incidentData: null,
     incidentError: "",
     incidentToken: 0,
@@ -181,13 +184,13 @@
 
   const EN_TABS = {
     overview: "Overview", server: "Server", services: "Services", panel: "Panel",
-    traffic: "Traffic", subs: "Subscriptions", history: "History", maintenance: "Maintenance", help: "Help",
+    traffic: "Traffic", subs: "Subscriptions", nodes: "Nodes", history: "History", maintenance: "Maintenance", help: "Help",
     terminal: "Terminal", diag: "Diagnostics", audit: "Audit", alerts: "Alerts",
   };
 
   const RU_EN = {
     "Обзор": "Overview", "Сервер": "Server", "Службы": "Services",
-    "Панель": "Panel", "Трафик": "Traffic", "Подписки": "Subscriptions",
+    "Панель": "Panel", "Трафик": "Traffic", "Подписки": "Subscriptions", "Узлы": "Nodes",
     "История": "History", "Помощь": "Help", "Терминал": "Terminal", "Диагностика": "Diagnostics",
     "Всё в норме": "All good", "Есть проблема": "Problem",
     "Требует внимания": "Needs attention", "Загрузка…": "Loading…",
@@ -2152,6 +2155,78 @@
     </details>`;
   }
 
+  function renderNodesShell() {
+    return `${renderHero(
+      "ok",
+      t("Узлы", "Nodes"),
+      t("Этот сервер и удалённые узлы с агентом StackSentry.", "This server and remote StackSentry agent nodes."),
+      true,
+    )}
+      <div id="nodes-body" class="skeleton-stack" aria-busy="true">
+        <div class="skeleton-card"></div><div class="skeleton-card"></div>
+      </div>`;
+  }
+
+  function nodeSub(row) {
+    const system = row.system || {};
+    const services = row.services || {};
+    const parts = [];
+    if (system.cpu_percent != null) parts.push(`CPU ${fmtPercent(system.cpu_percent)}`);
+    if (system.mem_percent != null) parts.push(`RAM ${fmtPercent(system.mem_percent)}`);
+    if (system.disk_percent != null) parts.push(`${t("Диск", "Disk")} ${fmtPercent(system.disk_percent)}`);
+    if (services.total) parts.push(`${t("Службы", "Services")} ${Number(services.active || 0)}/${Number(services.total)}`);
+    if (row.source !== "local" && row.age_seconds != null) parts.push(`${t("данные", "data")} ${ago(row.age_seconds)}`);
+    return parts.join(" · ") || t("нет данных", "no data");
+  }
+
+  function renderNodesBody() {
+    const body = $("nodes-body");
+    if (!body) return;
+    body.removeAttribute("aria-busy");
+    if (state.nodesError) {
+      body.className = "";
+      body.innerHTML = emptyState(
+        t("Узлы недоступны", "Nodes unavailable"),
+        state.nodesError,
+        `<button class="primary" type="button" data-retry>${t("Повторить", "Retry")}</button>`,
+      );
+      return;
+    }
+    const data = state.nodesData;
+    if (!data) return;
+    const rows = [data.local, ...(data.nodes || [])].filter(Boolean);
+    const offline = rows.filter((row) => !row.online).length;
+    body.className = "";
+    body.innerHTML = `<section class="card">
+      <div class="card-head"><h2>${t("Узлы", "Nodes")}</h2><span class="chip ${offline ? "warn" : "ok"}">${rows.length}</span></div>
+      <div class="list">${rows.map((row) => `<div class="list-row">
+        <span class="dot ${row.online ? "ok" : "bad"}"></span>
+        <div class="row-main">
+          <span class="row-title">${esc(row.node)}</span>
+          <span class="row-sub">${esc(nodeSub(row))}</span>
+        </div>
+        <span class="chip ${row.online ? "ok" : "bad"}">${row.source === "local" ? t("этот сервер", "this server") : (row.online ? t("на связи", "online") : t("нет связи", "offline"))}</span>
+      </div>`).join("")}</div>
+      ${offline ? `<p class="hint">${t("Узел без снимков дольше 15 минут считается офлайн.", "A node with no snapshots for over 15 minutes is offline.")}</p>` : ""}
+    </section>`;
+  }
+
+  async function loadNodes() {
+    const token = ++state.nodesToken;
+    state.nodesError = "";
+    try {
+      const data = await api("/api/nodes");
+      if (token !== state.nodesToken || state.active !== "nodes") return;
+      state.nodesData = data;
+    } catch (error) {
+      if (token !== state.nodesToken || state.active !== "nodes") return;
+      state.nodesError = error.status === 401
+        ? t("Сессия истекла. Обновите данные, чтобы войти снова.", "Session expired. Refresh to sign in again.")
+        : (error.message || t("Узлы недоступны", "Nodes unavailable"));
+    }
+    renderNodesBody();
+  }
+
   function renderAlertsShell() {
     return `${renderHero(
       "ok",
@@ -3085,6 +3160,10 @@
     else if (state.active === "alerts") {
       view.innerHTML = renderAlertsShell();
       await loadAlerts();
+    }
+    else if (state.active === "nodes") {
+      view.innerHTML = renderNodesShell();
+      await loadNodes();
     }
     else if (state.active === "help") view.innerHTML = renderHelp();
     else if (state.active === "history") {

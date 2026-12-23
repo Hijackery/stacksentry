@@ -37,6 +37,7 @@ class Rule(str, Enum):
     traffic = "traffic"
     forecast = "forecast"
     anomaly = "anomaly"
+    node = "node"
 
 
 def _is_subscription_warning(text: str) -> bool:
