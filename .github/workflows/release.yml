@@ -1,0 +1,30 @@
+name: Release branch
+
+# Стабильная ветка release обновляется только после зелёного CI в main.
+# main — разработка; release — то, что ставят и обновляют пользователи.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Обновить ветку release
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Сдвинуть release на проверенный main
+        run: |
+          set -euo pipefail
+          git checkout -B release origin/main
+          git push origin HEAD:refs/heads/release

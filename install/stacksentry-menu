@@ -20,7 +20,7 @@ ENV_FILE="${ENV_FILE:-$PREFIX/.env}"
 SERVICE_NAME="${SERVICE_NAME:-stacksentry-bot}"
 SERVICE_USER="${SERVICE_USER:-stacksentry}"
 REPO_URL="${REPO_URL:-https://github.com/Hijackery/stacksentry}"
-REPO_REF="${REPO_REF:-main}"
+REPO_REF="${REPO_REF:-release}"
 
 # Ответы читаем с терминала: меню может быть запущено и через пайп.
 READ_FD=0
@@ -730,7 +730,7 @@ read_update_pin() {
     (
         # shellcheck disable=SC1090
         . "$conf"
-        printf '%s\n%s\n' "${UPDATE_SHA256:-}" "${UPDATE_REF:-main}"
+        printf '%s\n%s\n' "${UPDATE_SHA256:-}" "${UPDATE_REF:-release}"
     )
 }
 
@@ -750,7 +750,7 @@ cmd_update() {
 
     local sha ref
     { read -r sha; read -r ref; } < <(read_update_pin) || true
-    [ -n "${ref:-}" ] || ref="main"
+    [ -n "${ref:-}" ] || ref="release"
 
     local -a args=(--yes --update --prefix "$PREFIX" --ref "$ref")
     if [ -n "${sha:-}" ]; then

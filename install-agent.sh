@@ -5,7 +5,7 @@ set -euo pipefail
 
 REPO_OWNER="${REPO_OWNER:-Hijackery}"
 REPO_NAME="${REPO_NAME:-stacksentry}"
-REPO_REF="${REPO_REF:-main}"
+REPO_REF="${REPO_REF:-release}"
 PREFIX="${PREFIX:-/opt/stacksentry-agent}"
 ENV_FILE="${ENV_FILE:-/etc/stacksentry-agent.env}"
 SERVICE_USER="${SERVICE_USER:-stacksentry-agent}"
@@ -40,7 +40,7 @@ usage() {
   --no-verify-tls     не проверять TLS (только для localhost)
   --prefix DIR        каталог установки (по умолчанию /opt/stacksentry-agent)
   --env-file FILE     файл настроек (по умолчанию /etc/stacksentry-agent.env)
-  --ref REF           ветка или тег репозитория (по умолчанию main)
+  --ref REF           ветка или тег репозитория (по умолчанию release)
   -h, --help          эта справка
 
 Пример:

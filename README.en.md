@@ -1,6 +1,6 @@
 # StackSentry
 
-> VPS, panel and VPN monitoring in Telegram.
+> VPS, panel and VPN monitoring in Telegram — alerts, history, Mini App and terminal.
 
 [![CI](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml/badge.svg)](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
@@ -14,73 +14,49 @@ services and VPN panel, sends alerts, shows subscriptions and traffic. Control
 is through buttons in chat and a Mini App. Restart, system upgrade and reboot
 require confirmation and are available to the administrator only.
 
-Features:
-- monitoring of CPU, RAM, disk, network, services and panels (3X-UI, Marzban,
-  Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline);
-- threshold alerts, disk and subscription forecasts, incident timeline;
-- scheduled report in Telegram: server summary, JSON or CSV as a file;
-- multi-server: a lightweight agent on other servers, node overview (`/nodes` and the Nodes tab in the Mini App) and alerts about offline nodes and services;
-- Mini App: overview, server, services, panel, traffic, subscriptions, history,
-  maintenance, diagnostics, audit, alerts, terminal, help (RU/EN, 3 themes);
-- encrypted backup and restore (file, clipboard, screen, Telegram, S3)
-  with a dry-run check before restore;
-- web terminal with root access, TOTP and a free Telegram code, on-screen
-  keyboard for phones;
-- safe `/run` commands, audit log and secret masking;
-- `stacksentry-menu` console menu with arrow-key navigation.
+- **Monitoring**: CPU, RAM, disk, network, services, panel and VPN stack.
+- **Alerts**: thresholds, forecasts, incident timeline, scheduled report.
+- **Multi-server**: a lightweight agent, `/nodes` overview and node alerts.
+- **Mini App**: overview, charts, subscriptions, maintenance, terminal, RU/EN, 3 themes.
+- **Security**: a dedicated user, a narrow sudoers list, 2FA, audit, masked secrets.
 
-Current version: **1.26.0**. [Documentation](docs/README.md) ·
-[Security policy](SECURITY.md).
-Updates come from `main`: the “Check for updates” button in the bot, the Help
-section in the Mini App, or `sudo stacksentry-menu update-check`.
-Set `UPDATE_SHA256` in `/etc/stacksentry.conf` to pin the archive checksum.
-GitHub Releases are not used.
+Current version: **1.27.0**. Stable branch: `release`; development: `main`.
+Updates come from `release`: the “Check for updates” button in the bot, the Help
+section in the Mini App, or `sudo stacksentry-menu update-check`. GitHub Releases
+are not used.
 
-One-command install:
+One-command install on Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
-Alternatives without `curl | bash`:
-
-```bash
-# download and inspect the installer separately
-curl -fsSLo /tmp/stacksentry-install.sh \
-  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh
-sudo bash /tmp/stacksentry-install.sh
-
-# GitHub CLI
-gh api repos/Hijackery/stacksentry/contents/install.sh \
-  -H "Accept: application/vnd.github.raw" > /tmp/stacksentry-install.sh
-sudo bash /tmp/stacksentry-install.sh
-
-# private fork or corporate GitHub with a token
-GH_TOKEN=... bash -c 'curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh | bash'
-```
-
-> The wizard downloads the code, asks for tokens, installs dependencies, creates a
-> dedicated user, enables autostart and verifies that everything works.
+Other ways, per-OS local installers and all flags are in
+[docs/INSTALL.md](docs/INSTALL.md) (Russian).
 
 ## Contents
 
-1. [Why use it](#why-use-it)
-2. [What it looks like](#what-it-looks-like)
-3. [Compatibility](#compatibility)
-4. [Quick start](#quick-start)
-5. [Connecting to the panel](#connecting-to-the-panel)
-6. [How it works](#how-it-works)
-7. [Commands and screens](#commands-and-screens)
-8. [`stacksentry-menu` settings menu](#stacksentry-menu-settings-menu)
-9. [Settings](#settings)
-10. [Security](#security)
-11. [Update and removal](#update-and-removal)
-12. [Troubleshooting](#troubleshooting)
-13. [Documentation](#documentation)
-14. [Versions and updates](#versions-and-updates)
-15. [Development](#development)
-16. [Project](#project)
+**Getting started**
+- [Why use it](#why-use-it)
+- [What it looks like](#what-it-looks-like)
+- [Compatibility](#compatibility)
+- [Quick start](#quick-start)
+- [Connecting to the panel](#connecting-to-the-panel)
+
+**Operations**
+- [How it works](#how-it-works)
+- [Commands and screens](#commands-and-screens)
+- [`stacksentry-menu` settings menu](#stacksentry-menu-settings-menu)
+- [Settings](#settings)
+- [Update and removal](#update-and-removal)
+- [Troubleshooting](#troubleshooting)
+
+**Security and development**
+- [Security](#security)
+- [Documentation](#documentation)
+- [Versions and updates](#versions-and-updates)
+- [Development](#development)
+- [Project](#project)
 
 ---
 
@@ -89,17 +65,17 @@ GH_TOKEN=... bash -c 'curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
 Panels and VPN show their state, but you have to open them. The bot brings what
 matters to Telegram and stays quiet when everything is fine.
 
-| | |
+| Area | What it does |
 |---|---|
 | **Monitoring** | CPU, RAM, swap, disk, network, load; services; panel and core; panel/VPN inventory; users, subscriptions and traffic |
 | **Panels** | API for 3X-UI, Marzban, Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline; others detected as service/port/process |
 | **Alerts** | hysteresis and cooldown, false-positive learning, 10/30/60/180 minute snooze, warning→critical escalation, inbound traffic and TLS certificate checks; restart and log buttons right on the alert |
 | **Actions** | service and panel core restart, package updates, OS release upgrade (APT), reboot, allow-listed commands |
-| **Updates** | `main` check and an “Update StackSentry” button with confirmation and 2FA; no GitHub Releases or tags |
+| **Updates** | `release` check and an “Update StackSentry” button with confirmation and 2FA; no GitHub Releases |
 | **History** | hourly CPU/RAM/disk averages for 24 hours, 7 or 30 days; p95, peaks and sparklines |
-| **Install** | one command, an adaptive wizard for OS/services/panel, unattended mode, self-check |
-| **Universality** | systemd, OpenRC, SysVinit; `apt`/`dnf`/`yum`/`zypper`/`pacman`/`apk`/`xbps`/`emerge`/`eopkg`/`pkg`; Python 3.10+ |
-| **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, history, maintenance, diagnostics, terminal and Help; charts, drill-downs, subscription filters and export, search, RU/EN language |
+| **Install** | one command or a local installer for your OS; adaptive wizard, unattended mode, self-check |
+| **Multi-server** | lightweight agent on other servers, node overview in the bot and Mini App, alerts about offline nodes and services |
+| **Mini App** | Telegram dashboard: overview, server, services, panel, traffic, subscriptions, nodes, history, maintenance, diagnostics, terminal and Help; charts, drill-downs, subscription filters and export, search, RU/EN language |
 | **Terminal** | `stacksentry-menu` handles settings, diagnostics, restart, log and update; secrets are masked |
 | **Security** | a dedicated unprivileged user, a narrow sudoers list, confirmations and an audit log for risky actions |
 
@@ -139,6 +115,7 @@ Service x-ui restarted
 
 | Item | Support |
 |---|---|
+| **OS** | Linux: Debian/Ubuntu, RHEL/Rocky/Alma, Fedora, openSUSE, Arch, Alpine, Void, Gentoo, Solus; others via the universal `install.sh` |
 | **Services** | systemd (Debian/Ubuntu, RHEL/Rocky/Alma, Fedora, openSUSE, Arch), OpenRC (Alpine, Gentoo), SysVinit |
 | **Packages** | `apt`, `dnf`, `yum`, `zypper`, `pacman`, `apk`, `xbps`, `emerge`, `eopkg`, `pkg` are detected automatically |
 | **Python** | 3.10+; the installer picks a suitable interpreter |
@@ -147,56 +124,54 @@ Service x-ui restarted
 | **sudo** | classic sudo and `sudo-rs` (Ubuntu 26.04+): rules are generated without wildcards or aliases |
 | **Architectures** | x86_64, ARM, and anything else with Python and a supported init system |
 
-You can pick the service manager explicitly with `--init systemd|openrc|sysv`.
-Without systemd the bot still works: the log is read from `bot.log`, and service
-state is reported as unavailable (no false “crit” alerts).
+Windows and macOS are not supported as a server; the Mini App and web terminal
+open in any browser. You can pick the service manager explicitly with
+`--init systemd|openrc|sysv`. Without systemd the bot still works: the log is
+read from `bot.log`, and service state is reported as unavailable. See
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Quick start
 
 ### 1. What you need
 
-- a Linux server with the 3X-UI panel;
+- a Linux server and, optionally, a panel;
 - a Telegram bot token from [@BotFather](https://t.me/BotFather);
 - your numeric ID (e.g. [@userinfobot](https://t.me/userinfobot));
-- a panel API token with the `node-sync` or `admin` scope. See the
-  [next section](#connecting-to-the-panel).
+- panel access: a token (3X-UI/Remnawave/S-UI/Hiddify), login and password
+  (Marzban/Marzneshin/PasarGuard) or a secret path (Outline).
 
 ### 2. Install
 
-One-command install:
+One command on any supported Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh)
-```
-
-Alternatives without `curl | bash`:
-
-```bash
-# download and inspect the installer separately
-curl -fsSLo /tmp/stacksentry-install.sh \
-  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh
-sudo bash /tmp/stacksentry-install.sh
-
-# GitHub CLI
-gh api repos/Hijackery/stacksentry/contents/install.sh \
-  -H "Accept: application/vnd.github.raw" > /tmp/stacksentry-install.sh
-sudo bash /tmp/stacksentry-install.sh
-
-# private fork or corporate GitHub with a token
-GH_TOKEN=... bash -c 'curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh | bash'
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Or through a pipe (this form works with `sudo`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
 ```
 
 > Do not add `sudo` to `bash <(curl …)`: sudo closes the process-substitution
 > file descriptor and bash prints
 > `bash: /dev/fd/63: No such file or directory`. Either run `bash <(…)` as root
 > without sudo, or use the pipe form `curl … | sudo bash`.
+
+Local installers for your OS (from [installers/](installers)):
+
+| OS | File | Command |
+|---|---|---|
+| Debian, Ubuntu | `installers/debian.sh` | `sudo bash installers/debian.sh` |
+| Fedora, RHEL, Rocky, Alma | `installers/fedora.sh` | `sudo bash installers/fedora.sh` |
+| Arch, Manjaro | `installers/arch.sh` | `sudo bash installers/arch.sh` |
+| Alpine | `installers/alpine.sh` | `sudo bash installers/alpine.sh` |
+| openSUSE, SLES | `installers/opensuse.sh` | `sudo bash installers/opensuse.sh` |
+
+The installer checks the distribution, installs base packages and runs the main
+`install.sh`. How to download it without cloning and which flags exist are in
+[docs/INSTALL.md](docs/INSTALL.md) (Russian).
 
 The wizard asks questions as **step 4, before installing dependencies**, so
 answer them at the beginning. Questions are read from the terminal (`/dev/tty`),
@@ -220,6 +195,7 @@ a separate `install.sh --terminal ...` after installation is not needed.
 ```bash
 sudo stacksentry-menu          # menu: state, settings, restart, log, update
 systemctl status stacksentry-bot
+sudo stacksentry-menu doctor   # self-check
 ```
 
 Open the bot in Telegram, press `/start` → `/status`. If something is wrong, the
@@ -252,15 +228,13 @@ sudo env \
 For Marzban/Marzneshin/PasarGuard pass `PANEL_USERNAME` and `PANEL_PASSWORD`
 instead of a token; for Outline pass only `PANEL_URL` with the secret path.
 `PANEL_TYPE` may be omitted; the wizard uses the detected type or `3x-ui`. The
-full type/auth matrix is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-
-Useful options: `--repo owner/name`, `--ref branch`, `--prefix DIR`, `--user NAME`,
-`--no-start`, `--force-config`, `--print-source`, `--sha256 HASH`, `--init TYPE`,
-`--webapp --webapp-origin https://...`, `--terminal`, `--root-terminal`, `--2fa`,
-`--menu`. Full list: `bash install.sh --help`.
+full type/auth matrix, flags and agent setup are in
+[docs/INSTALL.md](docs/INSTALL.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 Re-running the installer updates the code and keeps `.env`/state; to check for
 updates from the bot use `/updatecheck`, the Help button and the Mini App Help tab.
+Self-update uses the `release` branch. If `UPDATE_SHA256` is set in
+`/etc/stacksentry.conf`, the archive is also verified against that pin.
 
 ## Connecting to the panel
 
@@ -405,7 +379,7 @@ Telegram / Mini App  ⇄  bot (unprivileged user stacksentry)
                           ├─ psutil / systemctl / journalctl: metrics and services
                           ├─ inventory: OS, packages, panels, VPN
                           ├─ panel API (8 types): users, traffic, core restart
-                          ├─ updates: commit check against main
+                          ├─ updates: commit check against release
                           └─ sudo stacksentry-ctl (narrow sudoers): restart, updates, reboot, journal
 ```
 
@@ -417,7 +391,7 @@ Telegram / Mini App  ⇄  bot (unprivileged user stacksentry)
 - **Updates** run in dedicated systemd units (`stacksentry-apt-*.service`)
   because the bot lives with `ProtectSystem=strict`; `stacksentry-ctl` detects
   `apt`/`dnf`/`yum`/`zypper`/`pacman`/`apk`/`xbps`/`emerge`/`eopkg`/`pkg`.
-- **Self-update**: the installer runs in a separate unit from `main`, keeps
+- **Self-update**: the installer runs in a separate unit from `release`, keeps
   `.env`/state and restarts the bot.
 - **Mini App**: a separate read-only service on `127.0.0.1:8787`; expose it only
   via an HTTPS proxy; login is via Telegram initData.
@@ -667,7 +641,7 @@ Agent installation on a remote server (needs `python3` and `python3-venv`):
 #    AGENT_TOKENS=vps2=long-random-token
 # 2. On the remote server:
 curl -fsSLo /tmp/install-agent.sh \
-  https://raw.githubusercontent.com/Hijackery/stacksentry/main/install-agent.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/install-agent.sh
 sudo bash /tmp/install-agent.sh --central https://panel.example.com \
   --token 'long-random-token' --node vps2
 ```
@@ -721,7 +695,7 @@ Check: `journalctl -u stacksentry-agent -n 30` or
 | `CONFIRM_TTL` | confirmation button lifetime, seconds (minimum 10) |
 | `COMMAND_TIMEOUT` | allowlisted command timeout, seconds (minimum 30) |
 | `COMMAND_ALLOWLIST` | safe diagnostic commands (aliases, see above) |
-| `UPDATE_NOTIFY` | `1`: notify admins about a new StackSentry commit in main |
+| `UPDATE_NOTIFY` | `1`: notify admins about a new StackSentry commit in release |
 | `UPDATE_CHECK_INTERVAL` | background update check period, seconds (minimum 3600) |
 
 ### Additional checks
@@ -1059,7 +1033,7 @@ sudo stacksentry-doctor --no-network # skip panel requests
 
 ```bash
 # update (config and state are kept)
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 
 # same from the menu
 sudo stacksentry-menu          # item 24
@@ -1084,9 +1058,9 @@ sudo bash install.sh --menu
 Removal prints a single “Bot removed.” line and closes `stacksentry-menu`. With
 `--keep-state` a warning remains that the database and user were preserved.
 
-> The project publishes no releases or tags: the current version is always the
-> `main` branch. GitHub may serve it from cache for a couple of minutes, so
-> re-run the installer.
+> The project publishes no releases or tags: the stable version is the `release`
+> branch. GitHub may serve it from cache for a couple of minutes, so re-run the
+> installer.
 
 ## Troubleshooting
 
@@ -1148,7 +1122,9 @@ More in [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 ## Versions and updates
 
 - SemVer; the current version lives in `stacksentry/__init__.py` and `/version`.
-- GitHub Releases and tags are **not published**: `main` is the current version.
+- Stable branch: `release`; development: `main`. `release` is updated
+  automatically after green CI in `main` (workflow `release.yml`).
+- GitHub Releases and tags are **not published**: updates come from `release`.
 - Check for updates: the “🔄 Check for updates” button in Help, the Mini App
   Help tab, `sudo stacksentry-menu update-check`, or `/updatecheck`.
 - When an update exists, the bot shows “⬆️ Update StackSentry”. It requires
@@ -1175,7 +1151,7 @@ Python 3.10 and 3.13, `shellcheck`, `bash -n` and `visudo -cf`.
 - [SECURITY.md](SECURITY.md): how to report a vulnerability and what is protected.
 - [CONTRIBUTING.md](CONTRIBUTING.md): environment, required checks, style.
 - [SUPPORT.md](SUPPORT.md): where to ask and what to include.
-- [docs/](docs/README.md): compatibility, architecture, updates.
+- [docs/](docs/README.md): installation, compatibility, architecture, updates.
 - [CHANGELOG.md](CHANGELOG.md): change history.
 - [`.env.example`](.env.example): every setting with comments.
 - [Русский README](README.md).
