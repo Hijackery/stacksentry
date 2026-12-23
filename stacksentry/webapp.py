@@ -380,7 +380,12 @@ def _safe_webapp_sessions(
                 "client_ip": (
                     mask_telegram_id(row["client_ip"]) if row["client_ip"] else "—"
                 ),
-                "current": bool(current_jti and hmac.compare_digest(current_jti, jti)),
+                "current": bool(
+                    current_jti
+                    and hmac.compare_digest(
+                        current_jti.encode("utf-8"), jti.encode("utf-8")
+                    )
+                ),
             }
         )
     return sessions
@@ -421,14 +426,22 @@ def _matches_row(query: str, row: sqlite3.Row) -> bool:
     )
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
 def _csv_cell(value: Any) -> str:
     if value is None:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, (dict, list, tuple)):
-        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    return str(value)
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    else:
+        text = str(value)
+    # CSV-инъекция: Excel/Sheets исполняют ячейки с «=», «+», «-», «@».
+    if text.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 def _report_csv(sections: dict[str, Any]) -> str:
@@ -961,7 +974,9 @@ def create_app(
                 ),
             )
             if previous and previous != jti:
-                storage.revoke_webapp_session(previous, user_id)
+                # Старая cookie должна перестать работать сразу — не только
+                # после истечения срока.
+                storage.revoke_session(previous, user_id=user_id)
         except (sqlite3.Error, OSError) as exc:
             logger.warning("Не удалось зарегистрировать сессию: %s", exc)
         return jti
@@ -1212,7 +1227,10 @@ def create_app(
         target = ""
         for row in rows:
             jti = str(row["jti"])
-            if hmac.compare_digest(session_opaque_id(config.secret, jti), opaque):
+            if hmac.compare_digest(
+                session_opaque_id(config.secret, jti).encode("utf-8"),
+                opaque.encode("utf-8"),
+            ):
                 target = jti
                 break
         if not target:
@@ -1680,7 +1698,13 @@ def create_app(
         token = config.settings.webapp_metrics_token
         if token:
             auth = request.headers.get("authorization", "")
-            if not hmac.compare_digest(auth, f"Bearer {token}"):
+            try:
+                matched = hmac.compare_digest(
+                    auth.encode("utf-8"), f"Bearer {token}".encode()
+                )
+            except (TypeError, UnicodeError):
+                matched = False
+            if not matched:
                 raise HTTPException(status_code=401, detail="нужен токен метрик")
         else:
             # Без токена /metrics открыт только локальному Prometheus.
@@ -2455,7 +2479,8 @@ def create_app(
             except (TypeError, ValueError):
                 continue
             if candidate > 0 and hmac.compare_digest(
-                terminal_session_id(config.secret, candidate), opaque
+                terminal_session_id(config.secret, candidate).encode("utf-8"),
+                opaque.encode("utf-8"),
             ):
                 target_id = candidate
                 break

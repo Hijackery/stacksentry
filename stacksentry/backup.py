@@ -264,9 +264,15 @@ def decrypt_payload(envelope_text: str, passphrase: str) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("format") != FORMAT_VERSION:
         raise BackupError("неподдерживаемый формат бэкапа")
     supplied = payload.pop("sha256", None)
-    if not isinstance(supplied, str) or not hmac.compare_digest(
-        supplied, _checksum(payload)
-    ):
+    if not isinstance(supplied, str):
+        raise BackupError("контрольная сумма бэкапа не совпала")
+    try:
+        checksum_ok = hmac.compare_digest(
+            supplied.encode("utf-8"), _checksum(payload).encode("utf-8")
+        )
+    except (TypeError, UnicodeError):
+        checksum_ok = False
+    if not checksum_ok:
         raise BackupError("контрольная сумма бэкапа не совпала")
     return payload
 

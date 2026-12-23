@@ -273,6 +273,73 @@ def test_code_send_failure_is_safe(tmp_path, monkeypatch) -> None:  # type: igno
     assert TOKEN not in response.text
 
 
+def test_non_ascii_access_token_returns_401(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path, access_token="a" * 40)
+    client = TestClient(create_app(settings))
+    response = client.post("/api/session", json={"token": "токен" * 5})
+    assert response.status_code == 401
+
+
+def test_health_hides_config_when_proxied(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    client = TestClient(create_app(settings))
+    proxied = client.get("/api/health", headers={"X-Forwarded-For": "203.0.113.9"})
+    assert proxied.status_code == 200
+    body = proxied.json()
+    assert body["ok"] is True
+    assert "root" not in body
+    assert "ssh" not in body
+    assert "code" not in body
+    allowed = client.get(
+        "/api/health",
+        headers={
+            "X-Forwarded-For": "203.0.113.9",
+            "Origin": settings.public_origin,
+        },
+    )
+    assert allowed.json()["code"] is True
+    same_origin = client.get(
+        "/api/health",
+        headers={"X-Forwarded-For": "203.0.113.9", "Sec-Fetch-Site": "same-origin"},
+    )
+    assert same_origin.json()["root"] is True
+    cross = client.get(
+        "/api/health",
+        headers={"X-Forwarded-For": "203.0.113.9", "Sec-Fetch-Site": "cross-site"},
+    )
+    assert "root" not in cross.json()
+
+
+@pytest.mark.asyncio
+async def test_bridge_ignores_bad_resize_frames(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from stacksentry.terminal.server import _bridge
+
+    settings = _settings(tmp_path)
+    monkeypatch.setattr(
+        "stacksentry.terminal.server.terminal_command",
+        lambda _settings, *, root: ["/bin/cat"],
+    )
+
+    class FakeWS:
+        def __init__(self) -> None:
+            self.messages = iter(
+                [
+                    '{"type":"resize","cols":"abc","rows":null}',
+                    '{"type":"resize","cols":80,"rows":24}',
+                    "hello\n",
+                ]
+            )
+
+        async def iter_text(self):  # type: ignore[no-untyped-def]
+            for item in self.messages:
+                yield item
+
+        async def send_bytes(self, _data: bytes) -> None:
+            return None
+
+    await _bridge(FakeWS(), settings, root=False)  # type: ignore[arg-type]
+
+
 def test_standalone_window_logs_in_with_code_without_token(  # type: ignore[no-untyped-def]
     tmp_path, monkeypatch
 ) -> None:

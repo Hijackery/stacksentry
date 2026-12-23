@@ -1950,7 +1950,12 @@
       );
     } else {
       const header = ["email", "sub_id", "inbound", "enabled", "expiry_time_ms", "used_bytes", "total_bytes", "status"];
-      const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+      // CSV-инъекция: Excel и Sheets исполняют ячейки с «=», «+», «-», «@».
+      const cell = (value) => {
+        let text = String(value ?? "");
+        if (/^[=+\-@\t\r\n]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
       const lines = [header.join(",")].concat(items.map((item) => [
         displayName(item), item.sub_id, item.inbound_remark, item.enabled,
         item.expiry_time_ms, item.used_bytes, item.total_bytes, subscriptionStatus(item).label,

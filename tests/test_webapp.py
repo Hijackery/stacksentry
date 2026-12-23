@@ -1868,3 +1868,57 @@ def test_webapp_uses_own_state_path_from_env(
     config = WebAppConfig.load(env_file)
 
     assert config.settings.state_path == own_state
+
+
+def test_metrics_non_ascii_token_returns_401(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(
+        webapp_enabled=True,
+        webapp_secret=SECRET,
+        webapp_metrics_token="m" * 20,
+    )
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    response = client.get("/metrics", headers={b"authorization": b"Bearer \xc3\xa9"})
+    assert response.status_code == 401
+
+
+def test_session_ttl_rotation_revokes_previous_cookie(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="rotate")},
+    )
+    assert login.status_code == 200, login.text
+    old_cookie = client.cookies.get("stacksentry_session")
+    assert old_cookie
+    changed = client.post("/api/session/ttl", json={"ttl": 900})
+    assert changed.status_code == 200, changed.text
+    new_cookie = client.cookies.get("stacksentry_session")
+    assert new_cookie and new_cookie != old_cookie
+    assert client.get("/api/status").status_code == 200
+    client.cookies.clear()
+    client.cookies.set("stacksentry_session", old_cookie)
+    assert client.get("/api/status").status_code == 401
+
+
+def test_export_subs_neutralizes_csv_formulas() -> None:
+    from stacksentry.settings import BASE_DIR
+
+    js = (BASE_DIR / "stacksentry" / "webapp_static" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "/^[=+\\-@\\t\\r\\n]/" in js
