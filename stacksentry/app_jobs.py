@@ -48,6 +48,11 @@ from .app_utils import (
 )
 from .masking import mask_telegram_id
 from .models import MonitorSnapshot, Severity
+from .nodes import (
+    collect_node_rows,
+    local_node_row,
+    node_findings,
+)
 from .report import render_report_text, report_document, report_payload, report_slot
 from .update_spool import (
     list_requests,
@@ -1035,6 +1040,16 @@ class JobsMixin(BotBase):
             logger.warning("Не удалось сохранить снимок для Mini App: %s", exc)
 
         findings = self.engine.evaluate(snapshot)
+        try:
+            remote_nodes = await asyncio.to_thread(self.storage.list_node_snapshots)
+        except sqlite3.Error as exc:
+            logger.warning("Не удалось прочитать узлы для алертов: %s", exc)
+            remote_nodes = []
+        if remote_nodes:
+            rows = collect_node_rows(
+                local_node_row(self.settings, snapshot), remote_nodes, time.time()
+            )
+            findings.extend(node_findings(rows))
         await self._maybe_morning_digest(snapshot)
         await self._heartbeat()
         try:

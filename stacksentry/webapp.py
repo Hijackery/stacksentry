@@ -49,6 +49,7 @@ from .backup import (
 from .cluster import (
     AGENT_MAX_BODY,
     AGENT_REPLAY_TTL,
+    NODE_OFFLINE_SECONDS,
     parse_agent_tokens,
     sanitize_agent_snapshot,
     verify_agent_request,
@@ -62,6 +63,7 @@ from .masking import (
     scrub_value,
 )
 from .monitor import Monitor
+from .nodes import collect_node_rows, local_node_row
 from .settings import ConfigError, Settings, load_settings
 from .storage import Storage
 from .terminal.admin import sign_admin_request
@@ -1726,6 +1728,37 @@ def create_app(
             "live", recorded, jobs, config.settings.check_interval
         )
         return payload
+
+    @app.get("/api/nodes")
+    async def nodes(
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        """Обзор узлов: этот сервер и снимки удалённых агентов."""
+        local: dict[str, Any] = {
+            "node": config.settings.node_name,
+            "source": "local",
+            "online": True,
+            "received_at": time.time(),
+            "age_seconds": 0.0,
+            "system": None,
+            "services": {"total": 0, "active": 0, "down": []},
+        }
+        try:
+            snapshot, _at = await get_snapshot()
+            local = await asyncio.to_thread(local_node_row, config.settings, snapshot)
+        except Exception as exc:  # noqa: BLE001 — без локального снимка узлы всё равно покажем
+            logger.info("Узлы: живой снимок недоступен: %s", exc)
+        try:
+            remote = await asyncio.to_thread(storage.list_node_snapshots)
+        except (sqlite3.Error, OSError) as exc:
+            raise HTTPException(status_code=503, detail="узлы недоступны") from exc
+        rows = await asyncio.to_thread(collect_node_rows, local, remote, time.time())
+        return {
+            "local": rows[0],
+            "nodes": rows[1:],
+            "offline_after": NODE_OFFLINE_SECONDS,
+            "user": user_id,
+        }
 
     @app.get("/api/search")
     async def search(

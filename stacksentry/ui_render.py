@@ -641,8 +641,8 @@ def _render_help_en(is_admin: bool) -> str:
         "• <code>/status</code> — server verdict, metrics, services and panel.",
         "• <code>/help</code> — this guide. The ❓ Help button does the same.",
         "• Every screen has a 🏠 Main menu button.",
-        "• Commands: /status, /traffic, /subs, /stack, /history, /logs, "
-        "/audit, /maint, /run, /version, /updatecheck.",
+        "• Commands: /status, /traffic, /subs, /stack, /nodes, /history, "
+        "/logs, /audit, /maint, /run, /version, /updatecheck.",
         "",
         "📊 <b>Sections</b>",
         "🖥 <b>Server</b> — CPU, RAM, swap, disk, network and load average.",
@@ -792,9 +792,9 @@ def render_help(
         "• <code>/help</code> — эта инструкция; кнопка «❓ Помощь» делает то же.",
         "• «🏠 В меню» есть на каждом экране.",
         "• Команды: <code>/status</code>, <code>/traffic</code>, <code>/subs</code>, "
-        "<code>/stack</code>, <code>/history</code>, <code>/logs</code>, "
-        "<code>/audit</code>, <code>/maint</code>, <code>/run</code>, "
-        "<code>/version</code>, <code>/updatecheck</code>.",
+        "<code>/stack</code>, <code>/nodes</code>, <code>/history</code>, "
+        "<code>/logs</code>, <code>/audit</code>, <code>/maint</code>, "
+        "<code>/run</code>, <code>/version</code>, <code>/updatecheck</code>.",
         "",
         "📊 <b>Разделы</b>",
         "🖥 <b>Сервер</b> — CPU, RAM, swap, диск, сеть, load average.",

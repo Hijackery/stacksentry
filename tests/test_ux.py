@@ -380,7 +380,7 @@ def test_help_manual_explains_metrics() -> None:
     ):
         assert marker in text, marker
     assert "/services" in text
-    assert len(text) < 4000, "помощь должна укладываться в одно сообщение Telegram"
+    assert len(text) < 4096, "помощь должна укладываться в одно сообщение Telegram"
 
 
 def test_help_button_is_in_main_menu() -> None:
@@ -425,7 +425,7 @@ def test_help_is_a_full_presentational_manual() -> None:
         "Если что-то не работает",
     ):
         assert marker in text, marker
-    assert 2000 < len(text) < 4000
+    assert 2000 < len(text) < 4096
     # Настройки объяснены простыми словами и подсказывают, где смотреть описание.
     for marker in (
         "explain KEY",

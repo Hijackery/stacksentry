@@ -27,6 +27,7 @@ from .app_utils import (
 )
 from .i18n import tr
 from .inventory import detect_stack
+from .nodes import collect_node_rows, local_node_row, render_nodes_text
 from .updates import check_for_update
 
 logger = logging.getLogger(__name__)
@@ -320,6 +321,27 @@ class CommandMixin(BotBase):
         await self._reply_screen(
             message,
             ui.render_traffic(await self.snapshot()),
+            markup=self._main_menu(_user_id(update)),
+        )
+
+    async def cmd_nodes(
+        self, update: Update, _context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """`/nodes` — этот сервер и удалённые узлы с агентом."""
+        message = update.effective_message
+        if message is None or not await self._guard(message, update.effective_user):
+            return
+        snapshot = await self.snapshot()
+        local = local_node_row(self.settings, snapshot)
+        try:
+            remote = await asyncio.to_thread(self.storage.list_node_snapshots)
+        except sqlite3.Error as exc:
+            logger.warning("Не удалось прочитать узлы: %s", exc)
+            remote = []
+        rows = collect_node_rows(local, remote, time.time())
+        await self._reply_screen(
+            message,
+            render_nodes_text(rows),
             markup=self._main_menu(_user_id(update)),
         )
 
