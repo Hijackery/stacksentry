@@ -269,6 +269,13 @@ class MonitorBot(CommandMixin, JobsMixin):
                 first=timedelta(seconds=45),
                 name="web-update-status",
             )
+        if self.settings.report_enabled:
+            job_queue.run_repeating(
+                self.job_scheduled_report,
+                interval=timedelta(seconds=60),
+                first=timedelta(seconds=20),
+                name="scheduled-report",
+            )
         job_queue.run_repeating(
             self._tracked_job("prune", self.job_prune),
             interval=timedelta(hours=6),

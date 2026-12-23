@@ -18,6 +18,7 @@ Features:
 - monitoring of CPU, RAM, disk, network, services and panels (3X-UI, Marzban,
   Marzneshin, PasarGuard, Remnawave, S-UI, Hiddify, Outline);
 - threshold alerts, disk and subscription forecasts, incident timeline;
+- scheduled report in Telegram: server summary, JSON or CSV as a file;
 - Mini App: overview, server, services, panel, traffic, subscriptions, history,
   maintenance, diagnostics, audit, alerts, terminal, help (RU/EN, 3 themes);
 - encrypted backup and restore (file, clipboard, screen, Telegram, S3)
@@ -27,7 +28,7 @@ Features:
 - safe `/run` commands, audit log and secret masking;
 - `stacksentry-menu` console menu with arrow-key navigation.
 
-Current version: **1.23.3**. [Documentation](docs/README.md) ·
+Current version: **1.24.0**. [Documentation](docs/README.md) ·
 [Security policy](SECURITY.md).
 Updates come from `main`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo stacksentry-menu update-check`.
@@ -621,6 +622,19 @@ explains what the key means and shows an example;
 | `HEARTBEAT_INTERVAL` | heartbeat period, seconds (minimum 30) |
 | `INBOUND_TRAFFIC_WARN_GB` | used inbound traffic for a warning, GB (`0` = off) |
 | `INBOUND_TRAFFIC_CRIT_GB` | used inbound traffic for a critical alert, GB (`0` = off) |
+
+### Scheduled reports
+
+The bot sends a short server report to Telegram: metrics, services, panel,
+alerts, traffic and subscriptions. Data is masked the same way as in the Mini App.
+
+| Key | Meaning |
+|---|---|
+| `REPORT_ENABLED` | `1`: send scheduled reports; `0`: off |
+| `REPORT_TIME` | daily report time, `HH:MM` by the server clock |
+| `REPORT_INTERVAL_HOURS` | interval in hours (`1` and more); `0`: once a day at `REPORT_TIME` |
+| `REPORT_CHAT_ID` | chat for the report; empty: digest chat, `ALERT_CHAT_ID`, or admin private chats |
+| `REPORT_FORMAT` | `text`: short message; `json` or `csv`: message plus a file with full data |
 
 ### Panel and access
 
