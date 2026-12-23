@@ -314,3 +314,55 @@ def test_menu_version_reads_package_version(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "StackSentry" in result.stdout
     assert "PANEL_TYPE=s-ui" in result.stdout
+
+
+def test_interactive_menu_navigates_with_arrow_keys() -> None:
+    """В интерактивном терминале меню работает стрелками ↑/↓ и Enter."""
+    import pty
+    import select
+    import time
+
+    env = dict(os.environ, NO_COLOR="1", STACKSENTRY_NO_CLEAR="1", TERM="xterm")
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            ["bash", str(MENU)],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            env=env,
+            close_fds=True,
+        )
+        os.close(slave)
+        slave = -1
+
+        def drain(seconds: float) -> str:
+            out = b""
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.05)
+                if ready:
+                    try:
+                        out += os.read(master, 65536)
+                    except OSError:
+                        break
+            return out.decode("utf-8", "replace")
+
+        drain(0.3)
+        os.write(master, b"\x1b[B")
+        drain(0.2)
+        os.write(master, b"\r")
+        output = drain(0.3)
+        os.write(master, b"q")
+        drain(0.2)
+        os.write(master, b"0")
+        drain(0.2)
+        assert proc.wait(timeout=3) == 0
+    finally:
+        if slave >= 0:
+            os.close(slave)
+        os.close(master)
+
+    assert "↑/↓" in output
+    assert "❯" in output
+    assert "Telegram и уведомления" in output

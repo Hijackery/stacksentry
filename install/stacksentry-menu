@@ -152,6 +152,7 @@ SUB_MAINT=(
 
 CURRENT_ROWS=("${MENU_ROWS[@]}")
 CURRENT_TITLE="StackSentry — панель управления"
+MENU_SELECTED=-1
 
 menu_max() {
     local spec n max=0
@@ -184,7 +185,7 @@ draw_compact_menu() {
     body=$((width - 6))
     printf '\n%sStackSentry%s\n' "$BOLD" "$RESET"
     printf '%s\n' "$(strip_ansi "$status")"
-    local spec kind payload wrapped
+    local spec kind payload wrapped counter=0 marker
     for spec in "${CURRENT_ROWS[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
@@ -193,8 +194,11 @@ draw_compact_menu() {
                 ;;
             s) printf '\n' ;;
             *)
+                marker=" "
+                [ "$counter" -eq "$MENU_SELECTED" ] && marker="❯"
                 wrapped="$(printf '%s' "$payload" | fold -s -w "$body" | sed '2,$s/^/     /')"
-                printf ' %2s. %s\n' "$kind" "$wrapped"
+                printf '%s %2s. %s\n' "$marker" "$kind" "$wrapped"
+                ((counter+=1))
                 ;;
         esac
     done
@@ -207,13 +211,23 @@ draw_menu() {
         return
     fi
     local -a rows=("$title" "$status") kinds=("title" "status")
-    local spec kind payload
+    local spec kind payload counter=0 marker
     for spec in "${CURRENT_ROWS[@]}"; do
         kind="${spec%%|*}"; payload="${spec#*|}"
         case "$kind" in
             g) rows+=("  $payload"); kinds+=("group") ;;
             s) rows+=(""); kinds+=("sep") ;;
-            *) rows+=("$(printf '  %2s. %s' "$kind" "$payload")"); kinds+=("item") ;;
+            *)
+                marker=" "
+                [ "$counter" -eq "$MENU_SELECTED" ] && marker="❯"
+                rows+=("$(printf '%s %2s. %s' "$marker" "$kind" "$payload")")
+                if [ "$counter" -eq "$MENU_SELECTED" ]; then
+                    kinds+=("selected")
+                else
+                    kinds+=("item")
+                fi
+                ((counter+=1))
+                ;;
         esac
     done
 
@@ -237,6 +251,7 @@ draw_menu() {
                 ;;
             group) text="$BOLD$row$RESET"; pad=0 ;;
             status) text=" $row"; pad=0 ;;
+            selected) text="$BOLD$row$RESET"; pad=0 ;;
             *) text="$row"; pad=0 ;;
         esac
         local fill=$(( w - pad - $(vis_len "$row") ))
@@ -1013,6 +1028,93 @@ clear_screen() {
     fi
 }
 
+menu_restore_tty() {
+    if [ -n "${MENU_SAVED_TTY:-}" ]; then
+        stty "$MENU_SAVED_TTY" 2>/dev/null || true
+        MENU_SAVED_TTY=""
+    fi
+    trap - EXIT INT TERM
+}
+
+menu_read_key() {
+    local key=""
+    IFS= read -r -s -n1 key <&$READ_FD || { printf 'EOF'; return 0; }
+    case "$key" in
+        $'\033')
+            local a="" b=""
+            IFS= read -r -s -n1 -t 0.05 a <&$READ_FD || true
+            IFS= read -r -s -n1 -t 0.05 b <&$READ_FD || true
+            case "$a$b" in
+                "[A") printf 'UP' ;;
+                "[B") printf 'DOWN' ;;
+                *) printf '' ;;
+            esac
+            ;;
+        *) printf '%s' "$key" ;;
+    esac
+}
+
+menu_select() {
+    local prompt="$1" max="$2" items=() spec kind idx key buf next
+    for spec in "${CURRENT_ROWS[@]}"; do
+        kind="${spec%%|*}"
+        case "$kind" in g|s) continue ;; esac
+        items+=("$kind")
+    done
+    MENU_CHOICE=""
+    MENU_SELECTED=-1
+    if [ ! -t 0 ] || [ "$READ_FD" != "0" ] || [ "${STACKSENTRY_ARROWS:-1}" = "0" ]; then
+        clear_screen
+        draw_menu "$(menu_status_line)"
+        ask "$prompt"
+        read -r MENU_CHOICE <&$READ_FD || MENU_CHOICE=""
+        return 0
+    fi
+    MENU_SAVED_TTY="$(stty -g 2>/dev/null || true)"
+    if [ -n "$MENU_SAVED_TTY" ]; then
+        stty -echo -icanon -isig min 1 time 0 2>/dev/null || true
+    fi
+    trap menu_restore_tty EXIT INT TERM
+    idx=0
+    while true; do
+        MENU_SELECTED="$idx"
+        clear_screen
+        draw_menu "$(menu_status_line)"
+        printf '      %s↑/↓ — выбор, Enter — подтвердить, цифры — номер, q — назад%s\n' "$DIM" "$RESET"
+        key="$(menu_read_key)"
+        case "$key" in
+            UP) idx=$(( (idx - 1 + ${#items[@]}) % ${#items[@]} )) ;;
+            DOWN) idx=$(( (idx + 1) % ${#items[@]} )) ;;
+            ""|"EOF")
+                MENU_CHOICE="${items[$idx]}"
+                menu_restore_tty
+                return 0
+                ;;
+            q|Q)
+                MENU_CHOICE="0"
+                menu_restore_tty
+                return 0
+                ;;
+            $'\003')
+                menu_restore_tty
+                exit 0
+                ;;
+            [0-9])
+                buf="$key"
+                while IFS= read -r -s -n1 -t 0.2 next <&$READ_FD; do
+                    case "$next" in
+                        [0-9]) buf="$buf$next" ;;
+                        *) break ;;
+                    esac
+                done
+                MENU_CHOICE="$buf"
+                menu_restore_tty
+                return 0
+                ;;
+        esac
+    done
+}
+
 submenu() {
     local name="$1" title="$2"
     case "$name" in
@@ -1028,11 +1130,8 @@ submenu() {
     local max
     max="$(menu_max)"
     while true; do
-        clear_screen
-        draw_menu "$(menu_status_line)"
-        ask "Выберите пункт [0-$max]: "
-        local choice=""
-        read -r choice <&$READ_FD || choice=""
+        menu_select "Выберите пункт [0-$max]: " "$max"
+        local choice="$MENU_CHOICE"
         case "$choice" in q|Q|"") continue ;; esac
         case "$name:$choice" in
             diag:1) cmd_status ;;
@@ -1127,11 +1226,8 @@ menu() {
     local max
     max="$(menu_max)"
     while true; do
-        clear_screen
-        draw_menu "$(menu_status_line)"
-        ask "Выберите раздел [0-$max]: "
-        local choice=""
-        read -r choice <&$READ_FD || choice=""
+        menu_select "Выберите раздел [0-$max]: " "$max"
+        local choice="$MENU_CHOICE"
         case "$choice" in q|Q|"") continue ;; esac
         case "$choice" in
             1) submenu diag "Диагностика и обслуживание" ;;

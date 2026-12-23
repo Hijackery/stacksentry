@@ -887,7 +887,7 @@ def test_flags_apply_to_complete_env_and_terminal_secrets_preserved() -> None:
     assert "Флаги и обязательная проверка 2FA работают и на уже готовом .env" in text
     assert "--no-root-terminal" in text
     assert "TELEGRAM_API_URL=$TERM_API_URL" in text
-    assert "TERMINAL_TOTP_SECRET" not in text
+    assert "TERMINAL_TOTP_SECRET=$TERM_TOTP" in text
     assert "_old_root" not in text
     assert "TERMINAL_ALLOW_ROOT=1" in text
     assert "TERMINAL_SHELL_USER" in text

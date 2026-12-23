@@ -99,8 +99,12 @@
     <div class="card">
       <h1 id="login-title">StackSentry</h1>
       <p class="sub">Терминал сервера. Доступ только для администратора.</p>
-      <p class="sub">Подтверждение входа приходит отдельным сообщением в Telegram
-        от бота StackSentry. Код из приложения-аутентификатора не нужен.</p>
+      <p class="sub">Нужны два кода: из приложения-аутентификатора (TOTP) и
+        из сообщения бота в Telegram.</p>
+
+      <label for="totp">Код TOTP (2FA)</label>
+      <input id="totp" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9]*" maxlength="6" placeholder="000000" required>
 
       <button id="send-code" class="ghost" type="button">Получить код в Telegram</button>
       <p id="code-status" class="hint" role="status"></p>

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from stacksentry.terminal.admin import sign_admin_request
 from stacksentry.terminal.config import TerminalSettings
 from stacksentry.terminal.server import create_app
+from stacksentry.totp import totp_code
 
 TOKEN = "123456789:AAterminal-test"
 
@@ -38,6 +39,7 @@ def _settings(tmp_path: Path) -> TerminalSettings:
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
+                "TERMINAL_TOTP_SECRET=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
                 "TERMINAL_PUBLIC_ORIGIN=https://term.example.com",
                 f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
             ]
@@ -68,7 +70,8 @@ def test_admin_audit_empty_without_replay_db(tmp_path) -> None:  # type: ignore[
     env = tmp_path / "terminal.env"
     env.write_text(
         f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
-        f"TERMINAL_SECRET={'s' * 40}\n",
+        f"TERMINAL_SECRET={'s' * 40}\n"
+        "TERMINAL_TOTP_SECRET=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\n",
         encoding="utf-8",
     )
     client = TestClient(create_app(TerminalSettings.load(env)))
@@ -102,7 +105,11 @@ def test_admin_list_terminate_and_audit(tmp_path, monkeypatch) -> None:  # type:
     assert client.post("/api/code", json={"initData": init_data}).status_code == 200
     login = client.post(
         "/api/session",
-        json={"initData": init_data, "code": sent[-1]},
+        json={
+            "initData": init_data,
+            "code": sent[-1],
+            "totp": totp_code(settings.totp_secret),
+        },
     )
     assert login.status_code == 200
     ticket = login.json()["ticket"]
