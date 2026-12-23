@@ -986,8 +986,65 @@ def test_installer_self_copy_is_atomic() -> None:
 def test_installer_migrates_legacy_stacksentry() -> None:
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert "migrate_legacy_stacksentry()" in text
-    assert 'old_prefix="/opt/stacksentry"' in text
-    assert 'old_state="/var/lib/stacksentry"' in text
-    assert 'old_service="stacksentry-bot"' in text
+    assert "LEGACY_PREFIX:-/opt/stacksentry" in text
+    assert "LEGACY_STATE:-/var/lib/stacksentry" in text
+    assert "LEGACY_SERVICE:-stacksentry-bot" in text
     assert 'cp -a "$old_prefix/.env" "$PREFIX/.env"' in text
     assert 'cp -a "$old_state/state.db" "$STATE_DIR/state.db"' in text
+
+
+def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> None:
+    """Миграция копирует .env и state.db и не падает при `set -u`."""
+    import re
+
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    m = re.search(
+        r"migrate_legacy_stacksentry\(\) \{\n(.*?)\n\}\n\nmigrate_legacy_stacksentry",
+        text,
+        re.DOTALL,
+    )
+    assert m, "функция миграции не найдена"
+    body = m.group(1)
+
+    old_prefix = tmp_path / "old-opt"
+    old_state = tmp_path / "old-state"
+    new_prefix = tmp_path / "new-opt"
+    new_state = tmp_path / "new-state"
+    old_prefix.mkdir()
+    old_state.mkdir()
+    (old_prefix / ".env").write_text("TELEGRAM_BOT_TOKEN=123:abc\n", encoding="utf-8")
+    (old_state / "state.db").write_text("sqlite", encoding="utf-8")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for cmd in ("systemctl", "rc-service", "rc-update", "service", "id", "userdel"):
+        p = fake_bin / cmd
+        p.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+        p.chmod(0o755)
+
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            "info() { :; }",
+            "ok() { :; }",
+            f'PREFIX="{new_prefix}"',
+            f'STATE_DIR="{new_state}"',
+            f'LEGACY_PREFIX="{old_prefix}"',
+            f'LEGACY_STATE="{old_state}"',
+            f'PATH="{fake_bin}:$PATH"',
+            "migrate_legacy_stacksentry() {",
+            body,
+            "}",
+            "migrate_legacy_stacksentry",
+        ]
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert (new_prefix / ".env").read_text(encoding="utf-8") == (
+        "TELEGRAM_BOT_TOKEN=123:abc\n"
+    )
+    assert (new_state / "state.db").read_text(encoding="utf-8") == "sqlite"
+    assert not old_prefix.exists()
+    assert not old_state.exists()
