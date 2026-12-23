@@ -27,7 +27,7 @@ Features:
 - safe `/run` commands, audit log and secret masking;
 - `stacksentry-menu` console menu with arrow-key navigation.
 
-Current version: **1.23.2**. [Documentation](docs/README.md) ·
+Current version: **1.23.3**. [Documentation](docs/README.md) ·
 [Security policy](SECURITY.md).
 Updates come from `main`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo stacksentry-menu update-check`.

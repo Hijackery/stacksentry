@@ -28,7 +28,7 @@ from stacksentry.models import (
 )
 from stacksentry.settings import Settings
 from stacksentry.storage import Storage
-from stacksentry.webapp import WebAppConfig, create_app, issue_cookie
+from stacksentry.webapp import WebAppConfig, _csv_cell, create_app, issue_cookie
 
 ADMIN_ID = 42
 SECRET = "r" * 40
@@ -406,3 +406,17 @@ def test_static_search_and_report_ui() -> None:
     assert "serverResultRow" in js
     assert "esc(" in js
     assert "t(" in js
+
+
+def test_csv_cells_neutralize_formula_injection() -> None:
+    assert _csv_cell("=1+1") == "'=1+1"
+    assert _csv_cell("+cmd|' /C calc'!A0") == "'+cmd|' /C calc'!A0"
+    assert _csv_cell("-2+3") == "'-2+3"
+    assert _csv_cell("@SUM(A1)") == "'@SUM(A1)"
+    assert _csv_cell("\t=1") == "'\t=1"
+    assert _csv_cell("\r=1") == "'\r=1"
+    assert _csv_cell("\n=1") == "'\n=1"
+    assert _csv_cell("обычный текст") == "обычный текст"
+    assert _csv_cell(12) == "12"
+    assert _csv_cell(True) == "true"
+    assert _csv_cell(None) == ""

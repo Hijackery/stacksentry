@@ -258,12 +258,13 @@ async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> N
                     payload = json.loads(message)
                 except ValueError:
                     payload = {}
-                if payload.get("type") == "resize":
-                    _resize(
-                        master,
-                        int(payload.get("cols", 80)),
-                        int(payload.get("rows", 24)),
-                    )
+                if isinstance(payload, dict) and payload.get("type") == "resize":
+                    try:
+                        cols = int(payload.get("cols", 80))
+                        rows = int(payload.get("rows", 24))
+                    except (TypeError, ValueError):
+                        continue
+                    _resize(master, cols, rows)
                     continue
             os.write(master, message.encode())
 
@@ -345,8 +346,9 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             user_id = int(user["id"])
             name = str(user.get("first_name") or user.get("username") or "")
         elif body.token:
+            # compare_digest со строками падает на не-ASCII: сравниваем байты.
             if not settings.access_token or not hmac.compare_digest(
-                body.token, settings.access_token
+                body.token.encode("utf-8"), settings.access_token.encode("utf-8")
             ):
                 raise AuthError("access token неверен")
             user_id = settings.access_user
@@ -512,8 +514,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
         client = request.client.host if request.client else ""
         origin = request.headers.get("origin", "")
         parent_origins = _allowed_parent_origins(settings)
-        trusted = client in {"127.0.0.1", "::1", "testclient"} or bool(
-            origin and _origin_allowed(origin, settings)
+        # За обратным прокси loopback — это прокси, а не локальный клиент.
+        proxied = bool(
+            request.headers.get("x-forwarded-for") or request.headers.get("forwarded")
+        )
+        fetch_site = request.headers.get("sec-fetch-site", "")
+        trusted = (
+            bool(origin and _origin_allowed(origin, settings))
+            or fetch_site in {"same-origin", "none"}
+            or (not proxied and client in {"127.0.0.1", "::1", "testclient"})
         )
         if not trusted:
             return {"ok": True, "parent_origins": parent_origins}

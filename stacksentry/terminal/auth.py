@@ -228,8 +228,13 @@ class TicketStore:
             )
         except (ValueError, TypeError) as exc:
             raise AuthError("тикет повреждён") from exc
+        if not isinstance(payload, dict):
+            raise AuthError("тикет повреждён")
         moment = time.time() if now is None else now
-        expires_at = float(payload.get("exp", 0))
+        try:
+            expires_at = float(payload.get("exp", 0))
+        except (TypeError, ValueError) as exc:
+            raise AuthError("тикет повреждён") from exc
         if expires_at < moment:
             raise AuthError("тикет истёк — подключитесь заново")
         nonce = str(payload.get("nonce", ""))
