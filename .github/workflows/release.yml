@@ -1,0 +1,167 @@
+name: Release branch
+
+# Стабильная ветка release обновляется только после зелёного CI в main.
+# main — разработка; release — то, что ставят и обновляют пользователи.
+# После сдвига ветки workflow собирает офлайн-архивы для популярных
+# Linux-дистрибутивов (с Python-пакетами в wheels/) и публикует GitHub Release
+# с тегом v<версия> и файлом SHA256SUMS.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Обновить ветку release
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Сдвинуть release на проверенный main
+        run: |
+          set -euo pipefail
+          git checkout -B release origin/main
+          git push origin HEAD:refs/heads/release
+
+  offline:
+    name: Офлайн-архив ${{ matrix.distro }}
+    needs: publish
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            family: glibc
+          - distro: ubuntu
+            family: glibc
+          - distro: fedora
+            family: glibc
+          - distro: arch
+            family: glibc
+          - distro: opensuse
+            family: glibc
+          - distro: void
+            family: glibc
+          - distro: gentoo
+            family: glibc
+          - distro: solus
+            family: glibc
+          - distro: alpine
+            family: musl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Собрать офлайн-архив
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' vpsentra/__init__.py)"
+          [ -n "$VERSION" ] || { echo "не найдена версия в vpsentra/__init__.py" >&2; exit 1; }
+          NAME="vpsentra-${VERSION}-${{ matrix.distro }}-x86_64"
+          mkdir -p "dist/${NAME}/wheels"
+          cp -a vpsentra install installers install.sh vpsentra-agent.sh \
+            requirements.txt pyproject.toml README.md .env.example "dist/${NAME}/"
+          if [ "${{ matrix.family }}" = "musl" ]; then
+            # На Alpine (musl) нет колёс uvloop/httptools, поэтому uvicorn
+            # ставится без extras: приложение работает на обычном h11.
+            sed 's/^uvicorn\[standard\].*/uvicorn>=0.30,<1/' requirements.txt \
+              > "dist/${NAME}/requirements-offline.txt"
+            REQ="dist/${NAME}/requirements-offline.txt"
+            PLATFORM="musllinux_1_2_x86_64"
+            PYS=(3.11 3.12 3.13)
+          else
+            REQ="requirements.txt"
+            PLATFORM="manylinux2014_x86_64"
+            PYS=(3.10 3.11 3.12 3.13)
+          fi
+          for ver in "${PYS[@]}"; do
+            abi="cp${ver//./}"
+            python -m pip download -q --only-binary=:all: --platform "$PLATFORM" \
+              --python-version "$ver" --implementation cp --abi "$abi" \
+              -r "$REQ" -d "dist/${NAME}/wheels"
+          done
+          tar -C dist -czf "${NAME}.tar.gz" "${NAME}"
+          sha256sum "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-${{ matrix.distro }}
+          path: |
+            vpsentra-*.tar.gz
+            vpsentra-*.tar.gz.sha256
+          if-no-files-found: error
+
+  release:
+    name: Опубликовать GitHub Release
+    needs: offline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: offline-*
+          merge-multiple: true
+
+      - name: Собрать SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum vpsentra-*.tar.gz | sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Создать или обновить GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' vpsentra/__init__.py)"
+          TAG="v${VERSION}"
+          NOTES="$(mktemp)"
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > "$NOTES"
+          if ! grep -q '[^[:space:]]' "$NOTES"; then
+            printf 'VPSentra %s.\n' "$VERSION" > "$NOTES"
+          fi
+          {
+            echo
+            echo "## Офлайн-установка (Linux, x86_64)"
+            echo
+            echo 'Скачайте архив для своей ОС, проверьте сумму и запустите установщик:'
+            echo
+            echo '```bash'
+            echo 'sha256sum -c SHA256SUMS --ignore-missing'
+            echo 'tar -xzf vpsentra-<версия>-<ОС>-x86_64.tar.gz'
+            echo 'cd vpsentra-<версия>-<ОС>-x86_64'
+            echo 'sudo bash installers/<ОС>.sh'
+            echo '```'
+            echo
+            echo 'Инструкция: https://github.com/Hijackery/vpsentra/blob/release/docs/INSTALL.md'
+          } >> "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "VPSentra ${VERSION}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" --target release --title "VPSentra ${VERSION}" --notes-file "$NOTES"
+          fi
+          gh release upload "$TAG" dist/* --clobber

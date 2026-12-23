@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# vpsentra-doctor — самодиагностика установки VPSentra.
+set -euo pipefail
+PREFIX="${PREFIX:-/opt/vpsentra}"
+# Пакет не устанавливается в site-packages: запускать можно из любого каталога.
+export PYTHONPATH="$PREFIX${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PREFIX/.venv/bin/python" -m vpsentra.doctor "$@"

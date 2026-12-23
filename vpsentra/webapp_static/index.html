@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b1118">
+  <title>VPSentra</title>
+  <style>
+    html, body { margin: 0; min-height: 100%; background: #0b1118; color: #e9eff7; }
+  </style>
+  <link rel="stylesheet" href="/style.css?v=__VERSION__">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-row">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">S</div>
+        <div class="brand-copy">
+          <div class="brand">VPSentra</div>
+          <div id="sub" class="status-line" role="status" aria-live="polite">
+            <span class="status-dot warn"></span><span>Загрузка…</span>
+          </div>
+          <div id="build" class="build"></div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="lang" class="lang-button" type="button" aria-label="Language" title="Language">RU</button>
+        <button id="theme" class="lang-button theme-button" type="button" aria-label="Тема" title="Тема" data-theme="dark">
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"></path></svg>
+          <svg class="theme-icon theme-icon-black" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 3l2.1 6.1H21l-5.5 4 2.1 6.4L12 15.9l-5.6 3.6 2.1-6.4-5.5-4h6.9L12 3Z"></path></svg>
+        </button>
+        <button id="search" class="icon-button" type="button" aria-label="Поиск" title="Поиск">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7"></circle><path d="m16.5 16.5 4 4"></path>
+          </svg>
+        </button>
+        <button id="refresh" class="icon-button" type="button" aria-label="Обновить данные" title="Обновить">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 11a8.1 8.1 0 0 0-15.5-4M4 5v4h4"></path>
+            <path d="M4 13a8.1 8.1 0 0 0 15.5 4M20 19v-4h-4"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <nav id="tabs" class="tabs" role="tablist" aria-label="Разделы"></nav>
+  </header>
+
+  <main id="main" class="main" aria-busy="true">
+    <div id="view" class="view">
+      <div class="skeleton-card" aria-hidden="true"></div>
+      <div class="skeleton-card" aria-hidden="true"></div>
+      <div class="skeleton-card" aria-hidden="true"></div>
+    </div>
+    <section id="terminal-view" class="terminal-view" hidden></section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>Для VPSentra нужен JavaScript.</noscript>
+  <script src="/app.js?v=__VERSION__"></script>
+</body>
+</html>

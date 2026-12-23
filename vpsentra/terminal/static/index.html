@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0f14">
+  <title>VPSentra — терминал</title>
+  <style>
+    html, body { margin: 0; min-height: 100%; background: #0b0f14; color: #e6edf3; }
+  </style>
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="terminal-wrap" class="terminal-wrap" hidden>
+    <header class="bar">
+      <span class="brand">VPSentra</span>
+      <span id="mode" class="badge">shell</span>
+      <span id="conn" class="conn">подключено</span>
+      <button id="keyboard-toggle" class="ghost key-toggle" type="button"
+              aria-controls="virtual-keys" aria-expanded="false"
+              title="Экранные клавиши: стрелки и спецсимволы">⌨ Клавиши</button>
+      <button id="copy-btn" class="ghost key-toggle" type="button"
+              title="Скопировать выделенный текст или экран терминала">Копировать</button>
+      <button id="paste-btn" class="ghost key-toggle" type="button"
+              title="Вставить текст в терминал">Вставить</button>
+      <button id="disconnect" class="ghost" type="button">Выйти</button>
+    </header>
+    <div id="terminal" class="terminal" aria-label="Терминал сервера"></div>
+    <div id="term-toast" class="toast" role="status" hidden></div>
+    <div id="clip" class="clip" role="dialog" aria-label="Буфер обмена" hidden>
+      <div class="clip-bar">
+        <strong id="clip-title">Буфер обмена</strong>
+        <button id="clip-close" class="ghost" type="button">Закрыть</button>
+      </div>
+      <textarea id="clip-text" class="clip-text" rows="4" spellcheck="false"
+                autocomplete="off" autocapitalize="off"
+                aria-label="Текст для буфера обмена"></textarea>
+      <p id="clip-hint" class="clip-hint"></p>
+      <div class="clip-actions">
+        <button id="clip-copy" class="ghost" type="button">Копировать</button>
+        <button id="clip-send" class="primary" type="button">Вставить в терминал</button>
+      </div>
+    </div>
+    <div id="virtual-keys" class="keys" hidden aria-label="Экранная клавиатура терминала">
+      <button class="key" type="button" data-key="esc">Esc</button>
+      <button class="key" type="button" data-key="tab">Tab</button>
+      <button class="key key-mod" type="button" data-mod="ctrl" aria-pressed="false">Ctrl</button>
+      <button class="key key-mod" type="button" data-mod="alt" aria-pressed="false">Alt</button>
+      <button class="key" type="button" data-key="left" aria-label="Стрелка влево">←</button>
+      <button class="key" type="button" data-key="up" aria-label="Стрелка вверх">↑</button>
+      <button class="key" type="button" data-key="down" aria-label="Стрелка вниз">↓</button>
+      <button class="key" type="button" data-key="right" aria-label="Стрелка вправо">→</button>
+      <button class="key" type="button" data-key="home">Home</button>
+      <button class="key" type="button" data-key="end">End</button>
+      <button class="key" type="button" data-key="pgup">PgUp</button>
+      <button class="key" type="button" data-key="pgdn">PgDn</button>
+      <button class="key" type="button" data-key="delete">Del</button>
+      <button class="key" type="button" data-key="backspace" aria-label="Стереть">⌫</button>
+      <button class="key" type="button" data-key="enter" aria-label="Ввод">⏎</button>
+      <button class="key key-wide" type="button" data-key="space">Пробел</button>
+      <button class="key" type="button" data-key="/">/</button>
+      <button class="key" type="button" data-key="-">-</button>
+      <button class="key" type="button" data-key="_">_</button>
+      <button class="key" type="button" data-key="=">=</button>
+      <button class="key" type="button" data-key="+">+</button>
+      <button class="key" type="button" data-key="|">|</button>
+      <button class="key" type="button" data-key="\">\</button>
+      <button class="key" type="button" data-key="~">~</button>
+      <button class="key" type="button" data-key="`">`</button>
+      <button class="key" type="button" data-key="$">$</button>
+      <button class="key" type="button" data-key="*">*</button>
+      <button class="key" type="button" data-key="&amp;">&amp;</button>
+      <button class="key" type="button" data-key="?">?</button>
+      <button class="key" type="button" data-key="!">!</button>
+      <button class="key" type="button" data-key="#">#</button>
+      <button class="key" type="button" data-key="@">@</button>
+      <button class="key" type="button" data-key="%">%</button>
+      <button class="key" type="button" data-key="^">^</button>
+      <button class="key" type="button" data-key=":">:</button>
+      <button class="key" type="button" data-key=";">;</button>
+      <button class="key" type="button" data-key="&quot;">&quot;</button>
+      <button class="key" type="button" data-key="'">'</button>
+      <button class="key" type="button" data-key="[">[</button>
+      <button class="key" type="button" data-key="]">]</button>
+      <button class="key" type="button" data-key="{">{</button>
+      <button class="key" type="button" data-key="}">}</button>
+      <button class="key" type="button" data-key="(">(</button>
+      <button class="key" type="button" data-key=")">)</button>
+      <button class="key" type="button" data-key="&lt;">&lt;</button>
+      <button class="key" type="button" data-key="&gt;">&gt;</button>
+      <button class="key" type="button" data-key=",">,</button>
+      <button class="key" type="button" data-key=".">.</button>
+    </div>
+  </main>
+
+  <section id="login" class="login" aria-labelledby="login-title">
+    <div class="card">
+      <h1 id="login-title">VPSentra</h1>
+      <p class="sub">Терминал сервера. Доступ только для администратора.</p>
+      <p class="sub">Нужны два кода: из приложения-аутентификатора (TOTP) и
+        из сообщения бота в Telegram.</p>
+
+      <label for="totp">Код TOTP (2FA)</label>
+      <input id="totp" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9]*" maxlength="6" placeholder="000000" required>
+
+      <button id="send-code" class="ghost" type="button">Получить код в Telegram</button>
+      <p id="code-status" class="hint" role="status"></p>
+
+      <label for="code">Код из Telegram</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9]*" maxlength="6" placeholder="000000" required>
+
+      <label id="root-row" class="check" hidden>
+        <input id="root" type="checkbox" checked>
+        <span>Root-сессия <span class="danger">(sudo -i)</span></span>
+      </label>
+
+      <button id="connect" class="primary" type="button">Подключиться</button>
+      <p id="error" class="error" role="alert"></p>
+      <p class="hint">
+        Код из Telegram действует 5 минут и используется один раз. После выхода
+        сессия закрывается, тикет становится недействительным.
+      </p>
+    </div>
+  </section>
+
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
