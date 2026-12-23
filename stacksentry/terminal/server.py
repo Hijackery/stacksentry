@@ -40,6 +40,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..storage import Storage
+from ..totp import normalize_totp, verify_totp
 from .admin import (
     ADMIN_CLOCK_SKEW,
     ADMIN_MAX_BODY,
@@ -77,6 +78,7 @@ class SessionRequest(BaseModel):
     init_data: str = Field(default="", alias="initData", max_length=8192)
     token: str = Field(default="", max_length=512)
     code: str = Field(default="", max_length=32)
+    totp: str = Field(default="", max_length=32)
     root: bool = False
 
 
@@ -297,7 +299,7 @@ def create_app(settings: TerminalSettings) -> FastAPI:
     replay_store = Storage(Path(settings.replay_db)) if settings.replay_db else None
     claim = replay_store.claim_replay if replay_store is not None else None
     app.state.replay_store = replay_store
-    init_replay = ReplayGuard(ttl=360.0, claim=claim)
+    totp_replay = ReplayGuard(ttl=120.0, claim=claim)
 
     @dataclass(slots=True)
     class ActiveSession:
@@ -596,16 +598,15 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             user_id, name = resolve_user(body)
             if not limiter.allow(f"{client}:{user_id}"):
                 raise HTTPException(status_code=429, detail="слишком много попыток")
+            totp = normalize_totp(body.totp)
+            if not verify_totp(settings.totp_secret, totp):
+                raise AuthError("неверный код TOTP")
+            if not totp_replay.allow(f"{user_id}:{totp}"):
+                raise AuthError("этот код TOTP уже использован")
             if not codes.verify(user_id, normalize_code(body.code)):
                 raise AuthError("неверный или просроченный код из Telegram")
             if body.root and not settings.allow_root:
                 raise AuthError("root-терминал выключен")
-            if body.init_data:
-                key = hashlib.sha256(body.init_data.encode()).hexdigest()
-                if not init_replay.allow(f"init:{key}"):
-                    raise AuthError(
-                        "initData уже использован — откройте Mini App заново"
-                    )
             ticket = tickets.issue(user_id, root=body.root and settings.allow_root)
         except AuthError as exc:
             record_audit(

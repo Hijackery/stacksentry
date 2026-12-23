@@ -2278,11 +2278,17 @@ install_terminal() {
         *) warn "TERMINAL_ORIGIN должен начинаться с https:// — игнорирую"; TERMINAL_ORIGIN="" ;;
     esac
 
+    TERM_TOTP="$(env_get TOTP_SECRET)"
+    if [ -z "$TERM_TOTP" ]; then
+        TERM_TOTP="$(python3 -c 'import base64,secrets;print(base64.b32encode(secrets.token_bytes(20)).decode())' 2>/dev/null || true)"
+    fi
+
     cat > "$TERM_SECRETS" <<EOF
 TELEGRAM_BOT_TOKEN=$TERM_BOT_TOKEN
 TELEGRAM_ADMIN_IDS=$TERM_ADMIN_IDS
 TELEGRAM_API_URL=$TERM_API_URL
 TERMINAL_SECRET=$TERM_TICKET_SECRET
+TERMINAL_TOTP_SECRET=$TERM_TOTP
 TERMINAL_ACCESS_USER=$TERM_ACCESS_USER
 EOF
     chown root:root "$TERM_SECRETS"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
-from .i18n import tr
+from .i18n import localize, tr
 from .settings import Settings
 from .ui_common import (
     LOG_WITH_ERRORS,
@@ -28,14 +28,15 @@ def subscriptions_menu(
     if offset > 0:
         pager.append(
             InlineKeyboardButton(
-                "⬅️ Назад",
+                tr("⬅️ Назад", "⬅️ Back"),
                 callback_data=f"subs:{max(0, offset - SUBSCRIPTIONS_PAGE)}",
             )
         )
     if has_more:
         pager.append(
             InlineKeyboardButton(
-                "📄 Ещё", callback_data=f"subs:{offset + SUBSCRIPTIONS_PAGE}"
+                tr("📄 Ещё", "📄 More"),
+                callback_data=f"subs:{offset + SUBSCRIPTIONS_PAGE}",
             )
         )
     if pager:
@@ -50,7 +51,8 @@ def update_menu(info: UpdateInfo | None = None) -> InlineKeyboardMarkup:
         rows.append(
             [
                 InlineKeyboardButton(
-                    "⬆️ Обновить StackSentry", callback_data="ask:update_bot:"
+                    tr("⬆️ Обновить StackSentry", "⬆️ Update StackSentry"),
+                    callback_data="ask:update_bot:",
                 )
             ]
         )
@@ -71,11 +73,11 @@ def web_update_menu(request_id: str) -> InlineKeyboardMarkup:
         [
             [
                 InlineKeyboardButton(
-                    "✅ Подтвердить",
+                    tr("✅ Подтвердить", "✅ Confirm"),
                     callback_data=f"ask:update_bot:{request_id}",
                 ),
                 InlineKeyboardButton(
-                    "❌ Отмена",
+                    tr("❌ Отмена", "❌ Cancel"),
                     callback_data=f"webupdate_cancel:{request_id}",
                 ),
             ]
@@ -101,7 +103,8 @@ def version_menu() -> InlineKeyboardMarkup:
         [
             [
                 InlineKeyboardButton(
-                    "🔄 Проверить обновления", callback_data="update_check"
+                    tr("🔄 Проверить обновления", "🔄 Check updates"),
+                    callback_data="update_check",
                 )
             ],
             [home_button()],
@@ -114,7 +117,8 @@ def help_menu(*, webapp_url: str = "") -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(
-                "🔄 Проверить обновления", callback_data="update_check"
+                tr("🔄 Проверить обновления", "🔄 Check updates"),
+                callback_data="update_check",
             ),
             InlineKeyboardButton(tr("🛰 Версия", "🛰 Version"), callback_data="version"),
         ]
@@ -123,7 +127,7 @@ def help_menu(*, webapp_url: str = "") -> InlineKeyboardMarkup:
         rows.append(
             [
                 InlineKeyboardButton(
-                    "📱 Открыть Mini App",
+                    tr("📱 Открыть Mini App", "📱 Open Mini App"),
                     web_app=WebAppInfo(url=webapp_url),
                 )
             ]
@@ -149,7 +153,8 @@ def main_menu(
     buttons = [
         [
             InlineKeyboardButton(
-                tr("🔄 Обновить", "🔄 Refresh"), callback_data="refresh"
+                tr(tr("🔄 Обновить", "🔄 Refresh"), "🔄 Refresh"),
+                callback_data="refresh",
             )
         ],
     ]
@@ -162,7 +167,7 @@ def main_menu(
         buttons.append(
             [
                 InlineKeyboardButton(
-                    "📱 Открыть Mini App",
+                    tr("📱 Открыть Mini App", "📱 Open Mini App"),
                     web_app=WebAppInfo(url=settings.webapp_url),
                 )
             ]
@@ -251,14 +256,16 @@ def security_menu(elevated: bool) -> InlineKeyboardMarkup:
         )
     else:
         action = InlineKeyboardButton(
-            "🔓 Разблокировать действия", callback_data="security:unlock"
+            tr("🔓 Разблокировать действия", "🔓 Unlock actions"),
+            callback_data="security:unlock",
         )
     return InlineKeyboardMarkup(
         [
             [action],
             [
                 InlineKeyboardButton(
-                    tr("🔄 Обновить", "🔄 Refresh"), callback_data="security"
+                    tr(tr("🔄 Обновить", "🔄 Refresh"), "🔄 Refresh"),
+                    callback_data="security",
                 )
             ],
             [home_button()],
@@ -271,7 +278,8 @@ def twofa_menu() -> InlineKeyboardMarkup:
         [
             [
                 InlineKeyboardButton(
-                    tr("❌ Отмена", "❌ Cancel"), callback_data="security:cancel"
+                    tr(tr("❌ Отмена", "❌ Cancel"), "❌ Cancel"),
+                    callback_data="security:cancel",
                 ),
                 InlineKeyboardButton(
                     tr("❓ Где взять код", "❓ Where to get the code"),
@@ -300,7 +308,8 @@ def services_menu(
                         f"♻️ {unit}", callback_data=f"ask:restart_service:{unit}"
                     ),
                     InlineKeyboardButton(
-                        f"📜 Журнал {unit}", callback_data=f"logs:{unit}"
+                        tr(f"📜 Журнал {unit}", f"📜 Journal {unit}"),
+                        callback_data=f"logs:{unit}",
                     ),
                 ]
             )
@@ -308,21 +317,29 @@ def services_menu(
         if settings is None or (
             settings.panel_enabled and settings.panel_type in PANEL_RESTART
         ):
-            label = "♻️ Рестарт xray"
+            label = tr("♻️ Рестарт xray", "♻️ Restart xray")
             if settings is not None and settings.panel_type == "s-ui":
-                label = "♻️ Рестарт sing-box"
+                label = tr("♻️ Рестарт sing-box", "♻️ Restart sing-box")
             elif settings is not None and settings.panel_type in {
                 "marzban",
                 "pasarguard",
             }:
-                label = "♻️ Рестарт ядра"
+                label = tr("♻️ Рестарт ядра", "♻️ Restart core")
             buttons.append(
                 [InlineKeyboardButton(label, callback_data="ask:restart_xray:")]
             )
-    buttons.append([InlineKeyboardButton("🧩 Стек сервера", callback_data="stack")])
     buttons.append(
         [
-            InlineKeyboardButton("🔄 Обновить", callback_data="services"),
+            InlineKeyboardButton(
+                tr("🧩 Стек сервера", "🧩 Server stack"), callback_data="stack"
+            )
+        ]
+    )
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                tr("🔄 Обновить", "🔄 Refresh"), callback_data="services"
+            ),
             home_button(),
         ]
     )
@@ -334,11 +351,16 @@ def log_variants_menu(base: str) -> InlineKeyboardMarkup:
     row: list[InlineKeyboardButton] = []
     if base in LOG_WITH_ERRORS:
         row.append(
-            InlineKeyboardButton("🔎 Только ошибки", callback_data=f"logerr:{base}")
+            InlineKeyboardButton(
+                tr("🔎 Только ошибки", "🔎 Errors only"), callback_data=f"logerr:{base}"
+            )
         )
     if base in LOG_WITH_MORE:
         row.append(
-            InlineKeyboardButton("📜 Ещё 200 строк", callback_data=f"logmore:{base}")
+            InlineKeyboardButton(
+                tr("📜 Ещё 200 строк", "📜 200 more lines"),
+                callback_data=f"logmore:{base}",
+            )
         )
     rows = [row] if row else []
     rows.append([home_button()])
@@ -348,7 +370,11 @@ def log_variants_menu(base: str) -> InlineKeyboardMarkup:
 def history_menu(hours: int = 24) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     buttons = []
-    for value, label in ((24, "24 часа"), (168, "7 дней"), (720, "30 дней")):
+    for value, label in (
+        (24, tr("24 часа", "24 hours")),
+        (168, tr("7 дней", "7 days")),
+        (720, tr("30 дней", "30 days")),
+    ):
         prefix = "• " if value == hours else ""
         buttons.append(
             InlineKeyboardButton(f"{prefix}{label}", callback_data=f"history:{value}")
@@ -356,7 +382,9 @@ def history_menu(hours: int = 24) -> InlineKeyboardMarkup:
     rows.append(buttons)
     rows.append(
         [
-            InlineKeyboardButton("🔄 Обновить", callback_data=f"history:{hours}"),
+            InlineKeyboardButton(
+                tr("🔄 Обновить", "🔄 Refresh"), callback_data=f"history:{hours}"
+            ),
             home_button(),
         ]
     )
@@ -368,7 +396,13 @@ def logs_menu(units: tuple[str, ...]) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(f"📜 {unit}", callback_data=f"logs:{unit}")]
         for unit in units
     ]
-    buttons.append([InlineKeyboardButton("🔙 Сервисы", callback_data="services")])
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                tr("🔙 Сервисы", "🔙 Services"), callback_data="services"
+            )
+        ]
+    )
     buttons.append([home_button()])
     return InlineKeyboardMarkup(buttons)
 
@@ -383,8 +417,14 @@ def maintenance_menu(*, package_manager: str | None = None) -> InlineKeyboardMar
     # Без явного аргумента сохраняем прежнее поведение (APT-набор) для тестов
     # и старых вызовов; реальный неизвестный PM не получает apt-кнопки.
     apt = package_manager is None or package_manager == "apt"
-    update_label = PKG_UPDATE_LABELS.get(pm, "🔄 Обновить список пакетов")
-    upgrade_label = PKG_UPGRADE_LABELS.get(pm, "📦 Обновить систему")
+    update_label = localize(
+        PKG_UPDATE_LABELS.get(
+            pm, tr("🔄 Обновить список пакетов", "🔄 Update package list")
+        )
+    )
+    upgrade_label = localize(
+        PKG_UPGRADE_LABELS.get(pm, tr("📦 Обновить систему", "📦 Upgrade system"))
+    )
     rows: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton(update_label, callback_data="ask:apt_update:")],
         [InlineKeyboardButton(upgrade_label, callback_data="ask:apt_upgrade:")],
@@ -394,13 +434,19 @@ def maintenance_menu(*, package_manager: str | None = None) -> InlineKeyboardMar
             [
                 [
                     InlineKeyboardButton(
-                        "⬆️ Обновить с phased (обычный upgrade)",
+                        tr(
+                            "⬆️ Обновить с phased (обычный upgrade)",
+                            "⬆️ Phased upgrade (normal upgrade)",
+                        ),
                         callback_data="ask:apt_upgrade_phased:",
                     )
                 ],
                 [
                     InlineKeyboardButton(
-                        "🚀 Запустить релиз-обновление ОС",
+                        tr(
+                            "🚀 Запустить релиз-обновление ОС",
+                            "🚀 Start OS release upgrade",
+                        ),
                         callback_data="ask:release_upgrade:",
                     )
                 ],
@@ -410,13 +456,17 @@ def maintenance_menu(*, package_manager: str | None = None) -> InlineKeyboardMar
         [
             [
                 InlineKeyboardButton(
-                    "💻 Выполнить команду", callback_data="command_prompt"
+                    tr("💻 Выполнить команду", "💻 Run command"),
+                    callback_data="command_prompt",
                 ),
-                InlineKeyboardButton("📜 Журнал", callback_data="logs_menu"),
+                InlineKeyboardButton(
+                    tr("📜 Журнал", "📜 Journal"), callback_data="logs_menu"
+                ),
             ],
             [
                 InlineKeyboardButton(
-                    "🔻 Перезагрузить сервер", callback_data="ask:reboot:"
+                    tr("🔻 Перезагрузить сервер", "🔻 Reboot server"),
+                    callback_data="ask:reboot:",
                 )
             ],
             [home_button()],
@@ -492,7 +542,7 @@ def overview_menu(
 ) -> InlineKeyboardMarkup:
     """Главное меню плюс переключатель «подробнее/свернуть»."""
     toggle = InlineKeyboardButton(
-        "📋 Подробнее" if compact else "🔼 Свернуть",
+        tr("📋 Подробнее", "📋 More") if compact else tr("🔼 Свернуть", "🔼 Collapse"),
         callback_data="details" if compact else "refresh",
     )
     return InlineKeyboardMarkup(
@@ -505,14 +555,24 @@ def log_view_menu(unit: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton("🔎 Поиск", callback_data=f"logsearch:{unit}"),
                 InlineKeyboardButton(
-                    "❌ Только ошибки", callback_data=f"logs_err:{unit}"
+                    tr("🔎 Поиск", "🔎 Search"), callback_data=f"logsearch:{unit}"
+                ),
+                InlineKeyboardButton(
+                    tr("❌ Только ошибки", "❌ Errors only"),
+                    callback_data=f"logs_err:{unit}",
                 ),
             ],
-            [InlineKeyboardButton("📜 Ещё 200 строк", callback_data=f"logs200:{unit}")],
             [
-                InlineKeyboardButton("🔙 Сервисы", callback_data="services"),
+                InlineKeyboardButton(
+                    tr("📜 Ещё 200 строк", "📜 200 more lines"),
+                    callback_data=f"logs200:{unit}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    tr("🔙 Сервисы", "🔙 Services"), callback_data="services"
+                ),
                 home_button(),
             ],
         ]
@@ -529,17 +589,22 @@ def audit_menu(mode: str = "all") -> InlineKeyboardMarkup:
         [
             [
                 InlineKeyboardButton(
-                    f"{denied_prefix}🔎 Отказы", callback_data="audit:denied"
+                    f"{denied_prefix}{tr('🔎 Отказы', '🔎 Denials')}",
+                    callback_data="audit:denied",
                 ),
                 InlineKeyboardButton(
-                    f"{actions_prefix}🛠 Действия", callback_data="audit:actions"
+                    f"{actions_prefix}{tr('🛠 Действия', '🛠 Actions')}",
+                    callback_data="audit:actions",
                 ),
             ],
             [
                 InlineKeyboardButton(
-                    f"{all_prefix}📜 Всё подряд", callback_data="audit:all"
+                    f"{all_prefix}{tr('📜 Всё подряд', '📜 Everything')}",
+                    callback_data="audit:all",
                 ),
-                InlineKeyboardButton("🔄 Обновить", callback_data=f"audit:{mode}"),
+                InlineKeyboardButton(
+                    tr("🔄 Обновить", "🔄 Refresh"), callback_data=f"audit:{mode}"
+                ),
             ],
             [home_button()],
         ]
@@ -552,9 +617,12 @@ def confirm_menu(action: str, token: str) -> InlineKeyboardMarkup:
             [
                 # Отмена слева: опасное действие не должно стоять первым там,
                 # куда попадает палец при быстром нажатии.
-                InlineKeyboardButton("❌ Отмена", callback_data=f"no:{token}"),
                 InlineKeyboardButton(
-                    "✅ Подтвердить", callback_data=f"do:{action}:{token}"
+                    tr("❌ Отмена", "❌ Cancel"), callback_data=f"no:{token}"
+                ),
+                InlineKeyboardButton(
+                    tr("✅ Подтвердить", "✅ Confirm"),
+                    callback_data=f"do:{action}:{token}",
                 ),
             ]
         ]

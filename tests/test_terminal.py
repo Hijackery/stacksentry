@@ -24,8 +24,10 @@ from stacksentry.terminal.auth import (
 )
 from stacksentry.terminal.config import TerminalConfigError, TerminalSettings
 from stacksentry.terminal.server import create_app, terminal_command
+from stacksentry.totp import totp_code
 
 TOKEN = "123456789:AAterminal-test"
+TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 
 
 def _init_data(user_id: int = 42, *, auth_date: int | None = None) -> str:
@@ -56,6 +58,7 @@ def _settings(tmp_path, *, access_token: str = "") -> TerminalSettings:  # type:
         f"TELEGRAM_BOT_TOKEN={TOKEN}",
         "TELEGRAM_ADMIN_IDS=42",
         "TERMINAL_SECRET=" + "s" * 40,
+        f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
         "TERMINAL_ALLOW_ROOT=1",
         "TERMINAL_PORT=8788",
         "TERMINAL_PUBLIC_ORIGIN=https://term.example.com",
@@ -78,6 +81,13 @@ def _capture_codes(monkeypatch) -> list[tuple[int, str]]:  # type: ignore[no-unt
     return sent
 
 
+def _fake_totp(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        "stacksentry.terminal.server.verify_totp",
+        lambda _secret, code: len(code) == 6,
+    )
+
+
 def _login(
     client: TestClient,
     monkeypatch: Any,
@@ -85,6 +95,7 @@ def _login(
     init_data: str | None = None,
     root: bool = False,
     token: str = "",
+    totp: str | None = None,
 ) -> Any:
     sent = _capture_codes(monkeypatch)
     payload = {"initData": _init_data() if init_data is None else init_data}
@@ -99,6 +110,7 @@ def _login(
         json={
             **payload,
             "code": code,
+            "totp": totp or totp_code(TOTP_SECRET),
             "root": root,
         },
     )
@@ -163,14 +175,16 @@ def test_config_rejects_weak_secret(tmp_path) -> None:  # type: ignore[no-untype
         TerminalSettings.load(env)
 
 
-def test_config_does_not_require_totp_secret(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_config_loads_totp_secret_and_custom_api(tmp_path) -> None:  # type: ignore[no-untyped-def]
     settings = _settings(tmp_path)
+    assert settings.totp_secret == TOTP_SECRET
     assert settings.telegram_api_url == "https://api.telegram.org"
 
     env = tmp_path / "custom.env"
     env.write_text(
         f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
         "TERMINAL_SECRET=" + "s" * 40 + "\n"
+        f"TERMINAL_TOTP_SECRET={TOTP_SECRET}\n"
         "TELEGRAM_API_URL=https://tg.example.org/\n",
         encoding="utf-8",
     )
@@ -181,10 +195,15 @@ def test_http_session_requires_valid_auth(tmp_path) -> None:  # type: ignore[no-
     app = create_app(_settings(tmp_path))
     client = TestClient(app)
     assert client.get("/api/health").status_code == 200
-    response = client.post("/api/session", json={"code": "000000"})
+    response = client.post(
+        "/api/session",
+        json={"code": "000000", "totp": totp_code(TOTP_SECRET)},
+    )
     assert response.status_code == 401
     assert "X-Content-Type-Options" in response.headers
-    no_code = client.post("/api/session", json={"initData": _init_data()})
+    no_code = client.post(
+        "/api/session", json={"initData": _init_data(), "totp": totp_code(TOTP_SECRET)}
+    )
     assert no_code.status_code == 401
 
 
@@ -215,11 +234,13 @@ def test_session_accepts_code_from_telegram_and_code_is_one_time(  # type: ignor
     code = sent[0][1]
     assert code not in requested.text
 
+    _fake_totp(monkeypatch)
     response = client.post(
         "/api/session",
         json={
             "initData": _init_data(),
             "code": f"{code[:3]} {code[3:]}",
+            "totp": "111111",
             "root": False,
         },
     )
@@ -230,7 +251,12 @@ def test_session_accepts_code_from_telegram_and_code_is_one_time(  # type: ignor
 
     replay = client.post(
         "/api/session",
-        json={"initData": _init_data(), "code": code, "root": False},
+        json={
+            "initData": _init_data(),
+            "code": code,
+            "totp": "222222",
+            "root": False,
+        },
     )
     assert replay.status_code == 401
 
@@ -256,7 +282,14 @@ def test_standalone_window_logs_in_with_code_without_token(  # type: ignore[no-u
     requested = client.post("/api/code", json={})
     assert requested.status_code == 200, requested.text
     assert sent[-1][0] == 42
-    response = client.post("/api/session", json={"code": sent[-1][1], "root": True})
+    response = client.post(
+        "/api/session",
+        json={
+            "code": sent[-1][1],
+            "totp": totp_code(TOTP_SECRET),
+            "root": True,
+        },
+    )
     assert response.status_code == 200, response.text
     assert response.json()["root"] is True
     assert response.json()["user"] == {"id": 42, "name": "code"}
@@ -375,6 +408,7 @@ def test_config_loads_ssh_and_frame_settings(tmp_path) -> None:  # type: ignore[
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
+                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 "TERMINAL_FRAME_ANCESTORS=\"'self' https://app.example.com\"",
                 f"TERMINAL_SSH_KEY={key}",
                 f"TERMINAL_SSH_KNOWN_HOSTS={known}",
@@ -397,6 +431,7 @@ def test_config_rejects_missing_ssh_key(tmp_path) -> None:  # type: ignore[no-un
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
+                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_SSH_KEY={tmp_path / 'missing'}",
             ]
         ),
@@ -418,6 +453,7 @@ def test_config_falls_back_to_pty_when_ssh_key_unreadable(  # type: ignore[no-un
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
+                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_SSH_KEY={key}",
             ]
         ),
@@ -443,6 +479,8 @@ def test_replay_is_durable_across_app_restarts(tmp_path, monkeypatch) -> None:  
                 f"TELEGRAM_BOT_TOKEN={TOKEN}",
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
+                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
+                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
             ]
         ),
@@ -473,20 +511,20 @@ def test_terminal_root_session_enabled_by_default() -> None:
     assert "sudo bash install.sh" not in html
 
 
-def test_terminal_login_has_no_totp_and_asks_code_in_telegram() -> None:
-    """Терминал не требует TOTP: код подтверждения приходит в Telegram."""
+def test_terminal_login_requires_totp_and_telegram_code() -> None:
+    """Терминал требует 2FA (TOTP) и код из Telegram."""
     static = (
         Path(__file__).resolve().parent.parent / "stacksentry" / "terminal" / "static"
     )
     html = (static / "index.html").read_text(encoding="utf-8")
     js = (static / "app.js").read_text(encoding="utf-8")
-    assert "Код TOTP" not in html
-    assert "TOTP" not in html
+    assert 'id="totp"' in html
+    assert "Код TOTP (2FA)" in html
     assert 'id="send-code"' in html
     assert 'id="code"' in html
     assert "Получить код в Telegram" in html
     assert "/api/code" in js
-    assert "/api/setup" not in js
+    assert "totp:" in js
     assert "requestCode" in js
 
 
@@ -589,3 +627,21 @@ def test_terminal_pty_has_job_control() -> None:
     assert "flags=" in output
     assert "m" in output.split("flags=", 1)[1].split()[0]
     assert "no job control" not in output
+
+
+def test_session_requires_totp_and_keeps_telegram_code(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    sent = _capture_codes(monkeypatch)
+    client = TestClient(create_app(settings))
+    assert client.post("/api/code", json={}).status_code == 200
+    code = sent[-1][1]
+    no_totp = client.post("/api/session", json={"code": code})
+    assert no_totp.status_code == 401
+    assert "TOTP" in no_totp.text
+    wrong_totp = client.post("/api/session", json={"code": code, "totp": "000000"})
+    assert wrong_totp.status_code == 401
+    good = client.post(
+        "/api/session",
+        json={"code": code, "totp": totp_code(settings.totp_secret)},
+    )
+    assert good.status_code == 200, good.text

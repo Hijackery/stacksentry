@@ -9,6 +9,7 @@
   const sendCodeBtn = $("send-code");
   const codeStatusEl = $("code-status");
   const codeEl = $("code");
+  const totpEl = $("totp");
   const rootEl = $("root");
   const rootRow = $("root-row");
   const modeEl = $("mode");
@@ -379,6 +380,12 @@
       setError("Введите 6-значный код из Telegram.");
       return;
     }
+    const totp = (totpEl.value || "").replace(/\D/g, "");
+    if (totp.length !== 6) {
+      setError("Введите 6-значный код из приложения-аутентификатора.");
+      totpEl.focus();
+      return;
+    }
     connectBtn.disabled = true;
     try {
       const response = await fetch("/api/session", {
@@ -387,6 +394,7 @@
         body: JSON.stringify({
           initData,
           code,
+          totp: totpEl.value.replace(/\D/g, ""),
           root: !rootRow.hidden && rootEl.checked,
         }),
       });

@@ -1,5 +1,7 @@
 """Совместимый фасад для экранов и клавиатур StackSentry."""
 
+from __future__ import annotations
+
 from .ui_common import (
     BAR_WIDTH as BAR_WIDTH,
 )
