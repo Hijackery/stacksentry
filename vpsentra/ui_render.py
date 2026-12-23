@@ -694,7 +694,7 @@ def _render_help_en(is_admin: bool) -> str:
         "3. /stack shows what the bot actually found.",
         "4. Logs: <code>journalctl -u vpsentra-bot -n 50</code>.",
         "",
-        "📚 <b>Documentation</b> — github.com/Hijackery/vpsentra/tree/main/docs",
+        "📚 <b>Documentation</b> — github.com/Hijackery/stacksentry/tree/main/docs",
     ]
     if not is_admin:
         return (
@@ -871,7 +871,7 @@ def render_help(
         "не <code>/panel</code>.",
         "5. Журнал: <code>journalctl -u vpsentra-bot -n 50</code>.",
         "",
-        "📚 <b>Документация</b> — github.com/Hijackery/vpsentra/tree/main/docs",
+        "📚 <b>Документация</b> — github.com/Hijackery/stacksentry/tree/main/docs",
     ]
     if not is_admin:
         return (

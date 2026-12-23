@@ -646,7 +646,7 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ### Переименование
 
-- Проект теперь **VPSentra**: репозиторий `Hijackery/vpsentra`,
+- Проект теперь **VPSentra**: репозиторий `Hijackery/stacksentry`,
   Python-пакет `vpsentra`, служба `vpsentra-bot`, пользователь `vpsentra`,
   команды `vpsentra-menu` и `vpsentra-ctl`, состояние в `/var/lib/vpsentra`.
   Установщик автоматически переносит `.env` и базу из старой установки
@@ -899,7 +899,7 @@ read-only Mini App и web/root-терминал. Добавлены публич
 
 ### Rename
 
-- The project is now **VPSentra**: repository `Hijackery/vpsentra`,
+- The project is now **VPSentra**: repository `Hijackery/stacksentry`,
   Python package `vpsentra`, service `vpsentra-bot`, user `vpsentra`, commands
   `vpsentra-menu` and `vpsentra-ctl`, state in `/var/lib/vpsentra`. The installer
   migrates `.env` and the database from the old `xui-monitor-bot` installation

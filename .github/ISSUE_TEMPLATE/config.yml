@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Уязвимость / Security issue
-    url: https://github.com/Hijackery/vpsentra/security/advisories/new
+    url: https://github.com/Hijackery/stacksentry/security/advisories/new
     about: Сообщайте об уязвимостях приватно, не через публичный issue
   - name: Документация
-    url: https://github.com/Hijackery/vpsentra/tree/main/docs
+    url: https://github.com/Hijackery/stacksentry/tree/main/docs
     about: Совместимость, архитектура, релизы, установка и типовые проблемы
   - name: Как помочь проекту
-    url: https://github.com/Hijackery/vpsentra/blob/main/CONTRIBUTING.md
+    url: https://github.com/Hijackery/stacksentry/blob/main/CONTRIBUTING.md
     about: Окружение, обязательные проверки, стиль кода и PR

@@ -157,7 +157,7 @@ jobs:
             echo 'sudo bash installers/<ОС>.sh'
             echo '```'
             echo
-            echo 'Инструкция: https://github.com/Hijackery/vpsentra/blob/release/docs/INSTALL.md'
+            echo 'Инструкция: https://github.com/Hijackery/stacksentry/blob/release/docs/INSTALL.md'
           } >> "$NOTES"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "VPSentra ${VERSION}" --notes-file "$NOTES"

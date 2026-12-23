@@ -22,7 +22,7 @@ import httpx
 from . import __version__
 from .settings import BASE_DIR
 
-DEFAULT_REPO = "Hijackery/vpsentra"
+DEFAULT_REPO = "Hijackery/stacksentry"
 DEFAULT_REF = "release"
 INSTALL_FILE = BASE_DIR / ".vpsentra-install"
 _API = "https://api.github.com/repos"
