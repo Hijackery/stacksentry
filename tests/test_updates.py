@@ -17,7 +17,7 @@ def _install_file(tmp_path: Path, *, sha: str = "a" * 40) -> Path:
         "REF=main\n"
         f"SHA={sha}\n"
         "INSTALLED_AT=2026-10-21T00:00:00Z\n"
-        "REPO=Hijackery/stacksentry\n",
+        "REPO=Hijackery/vpsentra\n",
         encoding="utf-8",
     )
     return path
@@ -28,7 +28,7 @@ def test_read_install_info(tmp_path: Path) -> None:
     assert info.version == __version__
     assert info.ref == "main"
     assert info.sha == "a" * 40
-    assert info.repo == "Hijackery/stacksentry"
+    assert info.repo == "Hijackery/vpsentra"
 
 
 def test_installed_version_prefers_running_code(tmp_path: Path) -> None:
@@ -55,7 +55,7 @@ def test_check_reports_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     path = _install_file(tmp_path)
 
     def fake_commit(repo: str, ref: str) -> dict[str, object]:
-        assert repo == "Hijackery/stacksentry"
+        assert repo == "Hijackery/vpsentra"
         assert ref == "release"
         return {
             "sha": "b" * 40,

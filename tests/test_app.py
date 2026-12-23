@@ -402,7 +402,7 @@ async def test_web_update_finishes_after_restart(
             ref="main",
             sha="b" * 40,
             installed_at="",
-            repo="Hijackery/stacksentry",
+            repo="Hijackery/vpsentra",
         ),
     )
 
@@ -436,7 +436,7 @@ async def test_web_update_without_current_sha_is_not_done(
             ref="main",
             sha="",
             installed_at="",
-            repo="Hijackery/stacksentry",
+            repo="Hijackery/vpsentra",
         ),
     )
 
@@ -527,7 +527,7 @@ async def test_update_notification_is_sent_once_per_commit(
         remote_date="29.10.2026 10:00 UTC",
         remote_message="Новая версия",
         update_available=True,
-        repo="Hijackery/stacksentry",
+        repo="Hijackery/vpsentra",
     )
     notified: list[tuple[int, str]] = []
 
