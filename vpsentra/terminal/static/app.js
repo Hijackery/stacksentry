@@ -407,7 +407,9 @@
       modeEl.classList.toggle("root", rootSession);
       startTerminal();
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${scheme}://${location.host}/ws`);
+      socket = new WebSocket(
+        `${scheme}://${location.host}/ws?ticket=${encodeURIComponent(data.ticket || "")}`
+      );
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         setConnected(true, "подключено");
@@ -417,9 +419,11 @@
       socket.onmessage = (event) => {
         term.write(new Uint8Array(event.data));
       };
-      socket.onclose = () => {
-        setConnected(false, "сессия завершена");
+      socket.onclose = (event) => {
         stopTerminal("сессия завершена");
+        if (event.code !== 1000) {
+          setError("Не удалось открыть терминал (код " + event.code + "). Повторите вход.");
+        }
       };
       socket.onerror = () => {
         setError("Ошибка соединения с терминалом.");
@@ -433,6 +437,9 @@
   connectBtn.addEventListener("click", connect);
   sendCodeBtn.addEventListener("click", requestCode);
   codeEl.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") connect();
+  });
+  totpEl.addEventListener("keydown", (event) => {
     if (event.key === "Enter") connect();
   });
   $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));
