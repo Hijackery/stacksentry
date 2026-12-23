@@ -989,5 +989,5 @@ def test_installer_migrates_legacy_stacksentry() -> None:
     assert 'old_prefix="/opt/stacksentry"' in text
     assert 'old_state="/var/lib/stacksentry"' in text
     assert 'old_service="stacksentry-bot"' in text
-    assert 'cp -a "$old_prefix/.env" "$ENV_FILE"' in text
+    assert 'cp -a "$old_prefix/.env" "$PREFIX/.env"' in text
     assert 'cp -a "$old_state/state.db" "$STATE_DIR/state.db"' in text
