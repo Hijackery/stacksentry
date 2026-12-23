@@ -55,7 +55,8 @@ jobs:
           bash -n install/stacksentry-menu
           bash -n install/stacksentry-doctor
           sh -n install/stacksentry-bot.init
-          shellcheck install.sh install-agent.sh install/stacksentry-ctl install/stacksentry-menu install/stacksentry-doctor
+          bash -n installers/*.sh
+          shellcheck install.sh install-agent.sh install/stacksentry-ctl install/stacksentry-menu install/stacksentry-doctor installers/*.sh
 
       - name: Синтаксис sudoers
         run: sudo visudo -cf install/stacksentry-sudoers
