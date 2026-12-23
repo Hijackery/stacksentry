@@ -12,7 +12,17 @@ from stacksentry.settings import BASE_DIR
 
 WORKFLOW = BASE_DIR / ".github" / "workflows" / "release.yml"
 INSTALLERS = BASE_DIR / "installers"
-EXPECTED_INSTALLERS = ("debian.sh", "fedora.sh", "arch.sh", "alpine.sh", "opensuse.sh")
+EXPECTED_INSTALLERS = (
+    "debian.sh",
+    "ubuntu.sh",
+    "fedora.sh",
+    "arch.sh",
+    "alpine.sh",
+    "opensuse.sh",
+    "void.sh",
+    "gentoo.sh",
+    "solus.sh",
+)
 
 
 def _syntax_ok(path: Path) -> None:
@@ -148,3 +158,10 @@ def test_readme_mentions_offline_releases() -> None:
         text = (BASE_DIR / name).read_text(encoding="utf-8")
         assert "SHA256SUMS" in text
         assert "releases" in text.lower()
+
+
+def test_release_matrix_covers_all_local_installers() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    for name in EXPECTED_INSTALLERS:
+        distro = name.removesuffix(".sh")
+        assert f"- distro: {distro}" in text, distro

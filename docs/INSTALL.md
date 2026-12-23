@@ -63,11 +63,15 @@ sudo bash /tmp/stacksentry-install.sh
 
 | ОС | Файл | Команда |
 |---|---|---|
-| Debian, Ubuntu и производные | `installers/debian.sh` | `sudo bash installers/debian.sh` |
+| Debian и производные | `installers/debian.sh` | `sudo bash installers/debian.sh` |
+| Ubuntu и производные | `installers/ubuntu.sh` | `sudo bash installers/ubuntu.sh` |
 | Fedora, RHEL, Rocky, AlmaLinux | `installers/fedora.sh` | `sudo bash installers/fedora.sh` |
 | Arch Linux, Manjaro | `installers/arch.sh` | `sudo bash installers/arch.sh` |
 | Alpine Linux | `installers/alpine.sh` | `sudo bash installers/alpine.sh` |
 | openSUSE, SLES | `installers/opensuse.sh` | `sudo bash installers/opensuse.sh` |
+| Void Linux | `installers/void.sh` | `sudo bash installers/void.sh` |
+| Gentoo | `installers/gentoo.sh` | `sudo bash installers/gentoo.sh` |
+| Solus | `installers/solus.sh` | `sudo bash installers/solus.sh` |
 
 Из клона репозитория:
 
@@ -93,9 +97,8 @@ sudo bash /tmp/stacksentry-debian.sh
 | `STACKSENTRY_REPO` | `Hijackery/stacksentry` | Репозиторий `owner/name` |
 | `STACKSENTRY_INSTALLER_URL` | адрес `install.sh` в ветке | Прямой URL основного установщика |
 
-Все остальные дистрибутивы (Void, Gentoo, Solus и другие) ставятся
-универсальным `install.sh`: он сам определяет пакетный менеджер и
-менеджер служб.
+Все остальные дистрибутивы ставятся универсальным `install.sh`: он сам
+определяет пакетный менеджер и менеджер служб.
 
 ## Офлайн-установка из GitHub Releases
 
@@ -107,10 +110,14 @@ Python-пакетами: для glibc — Python 3.10–3.13, для Alpine (mus
 
 | ОС | Файл |
 |---|---|
-| Debian, Ubuntu и производные | `stacksentry-<версия>-debian-x86_64.tar.gz` |
+| Debian и производные | `stacksentry-<версия>-debian-x86_64.tar.gz` |
+| Ubuntu и производные | `stacksentry-<версия>-ubuntu-x86_64.tar.gz` |
 | Fedora, RHEL, Rocky, AlmaLinux | `stacksentry-<версия>-fedora-x86_64.tar.gz` |
 | Arch Linux, Manjaro | `stacksentry-<версия>-arch-x86_64.tar.gz` |
 | openSUSE, SLES | `stacksentry-<версия>-opensuse-x86_64.tar.gz` |
+| Void Linux | `stacksentry-<версия>-void-x86_64.tar.gz` |
+| Gentoo | `stacksentry-<версия>-gentoo-x86_64.tar.gz` |
+| Solus | `stacksentry-<версия>-solus-x86_64.tar.gz` |
 | Alpine Linux | `stacksentry-<версия>-alpine-x86_64.tar.gz` |
 
 Установка (пример для Debian/Ubuntu):
