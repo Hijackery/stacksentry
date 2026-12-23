@@ -716,9 +716,9 @@ fi
 [ "$(id -u)" -eq 0 ] || fail "Запускать от root: sudo bash install.sh"
 
 migrate_legacy_stacksentry() {
-    local old_prefix="/opt/stacksentry"
-    local old_state="/var/lib/stacksentry"
-    local old_service="stacksentry-bot"
+    local old_prefix="${LEGACY_PREFIX:-/opt/stacksentry}"
+    local old_state="${LEGACY_STATE:-/var/lib/stacksentry}"
+    local old_service="${LEGACY_SERVICE:-stacksentry-bot}"
     local found=0
     [ -d "$old_prefix" ] || [ -d "$old_state" ] \
         || [ -f "/etc/systemd/system/${old_service}.service" ] \
@@ -737,11 +737,11 @@ migrate_legacy_stacksentry() {
         service "$old_service" stop >/dev/null 2>&1 || true
     fi
 
+    mkdir -p "$PREFIX" "$STATE_DIR" 2>/dev/null || true
     [ -f "$PREFIX/.env" ] || [ ! -f "$old_prefix/.env" ] \
-        || cp -a "$old_prefix/.env" "$PREFIX/.env"
-    mkdir -p "$STATE_DIR"
+        || cp -a "$old_prefix/.env" "$PREFIX/.env" 2>/dev/null || true
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
-        || cp -a "$old_state/state.db" "$STATE_DIR/state.db"
+        || cp -a "$old_state/state.db" "$STATE_DIR/state.db" 2>/dev/null || true
 
     if [ -d /etc/stacksentry ] && [ ! -d /etc/vpsentra ]; then
         cp -a /etc/stacksentry /etc/vpsentra 2>/dev/null || true
