@@ -34,7 +34,7 @@ from .ui_common import (
     progress_bar,
     severity_icon,
 )
-from .updates import UpdateInfo
+from .updates import DEFAULT_REF, UpdateInfo
 
 
 def render_overview(
@@ -562,11 +562,11 @@ def render_update(info: UpdateInfo) -> str:
         ]
         return "\n".join(lines)
     lines.append(
-        f"В main: commit <code>{esc(info.remote_short)}</code>"
+        f"В {DEFAULT_REF}: commit <code>{esc(info.remote_short)}</code>"
         + (f" · {esc(info.remote_date)}" if info.remote_date else "")
     )
     if info.remote_version:
-        lines.append(f"Версия в main: {esc(info.remote_version)}")
+        lines.append(f"Версия в {DEFAULT_REF}: {esc(info.remote_version)}")
     if info.remote_message:
         lines.append(f"Последнее изменение: {esc(info.remote_message)}")
     lines.append("")
@@ -578,7 +578,9 @@ def render_update(info: UpdateInfo) -> str:
             "Вручную: <code>sudo stacksentry-menu</code> → пункт 24.",
         ]
     elif info.update_available is False:
-        lines.append("✅ Обновлений нет — установлена актуальная версия main.")
+        lines.append(
+            f"✅ Обновлений нет — установлена актуальная версия {DEFAULT_REF}."
+        )
     else:
         lines += [
             "⚪ Не удалось сравнить commit'ы: у этой установки нет метаданных.",

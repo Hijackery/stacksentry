@@ -54,12 +54,12 @@ safe_int() {
 
 update_pin() {
     # Пин обновления хранится в root-owned конфиге и задаётся оператором.
-    # Пин опционален: без него self-update идёт из UPDATE_REF (по умолчанию main).
+    # Пин опционален: без него self-update идёт из UPDATE_REF (по умолчанию release).
     [ -r "$PREFIX_CONF" ] || return 1
     (
         # shellcheck disable=SC1090
         . "$PREFIX_CONF"
-        printf '%s\n%s\n' "${UPDATE_SHA256:-}" "${UPDATE_REF:-main}"
+        printf '%s\n%s\n' "${UPDATE_SHA256:-}" "${UPDATE_REF:-release}"
     )
 }
 
@@ -552,7 +552,7 @@ case "$cmd" in
         ;;
 
     update_bot)
-        # Обновление самого бота из main. Установщик запускается отдельным
+        # Обновление самого бота из release. Установщик запускается отдельным
         # юнитом: сервис с ProtectSystem=strict не может писать в $PREFIX.
         require_no_extra_args 0 "$@"
         unit="stacksentry-self-update"
@@ -566,7 +566,7 @@ case "$cmd" in
             *[2367]) die "$installer доступен на запись группе/другим" ;;
         esac
         { read -r _pin_sha; read -r _pin_ref; } < <(update_pin) || true
-        [ -n "${_pin_ref:-}" ] || _pin_ref="main"
+        [ -n "${_pin_ref:-}" ] || _pin_ref="release"
         if [ -n "${_pin_sha:-}" ]; then
             log "self-update requested ($prefix, ref=$_pin_ref, sha=${_pin_sha:0:12}…)"
         else
@@ -590,9 +590,9 @@ case "$cmd" in
         installer="$prefix/install.sh"
         [ -f "$installer" ] || die "не найден $installer"
         # Копируем установщик в пустой каталог: иначе он найдёт локальные
-        # исходники рядом с собой и «обновит» старую копию вместо main.
+        # исходники рядом с собой и «обновит» старую копию вместо release.
         { read -r _pin_sha; read -r _pin_ref; } < <(update_pin) || true
-        [ -n "${_pin_ref:-}" ] || _pin_ref="main"
+        [ -n "${_pin_ref:-}" ] || _pin_ref="release"
         tmp="$(mktemp -d)"
         cp -a "$installer" "$tmp/install.sh"
         cd "$tmp"

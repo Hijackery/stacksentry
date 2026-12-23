@@ -2,7 +2,7 @@
 #
 # StackSentry — установка на Linux-сервер одной командой.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
 #
 # Вопросы читаются с терминала (/dev/tty), поэтому пайп не мешает диалогу.
 # Альтернатива, как у 3X-UI:  sudo bash <(curl -fsSL .../install.sh)
@@ -43,7 +43,7 @@ fi
 
 REPO_OWNER="${REPO_OWNER:-Hijackery}"
 REPO_NAME="${REPO_NAME:-stacksentry}"
-REPO_REF="${REPO_REF:-main}"
+REPO_REF="${REPO_REF:-release}"
 REPO_URL="${REPO_URL:-}"
 TARBALL_URL="${TARBALL_URL:-}"
 SOURCE_SHA256="${SOURCE_SHA256:-}"
@@ -422,7 +422,7 @@ ${BOLD}Установка StackSentry${RESET}
   --user NAME      системный пользователь бота (по умолчанию: stacksentry)
   --tarball URL    откуда скачать исходники (tar.gz), минуя репозиторий по умолчанию
   --repo OWNER/NAME  репозиторий на GitHub (краткая форма вместо REPO_OWNER/REPO_NAME)
-  --ref BRANCH     ветка или тег репозитория (по умолчанию main)
+  --ref BRANCH     ветка или тег репозитория (по умолчанию release)
   --print-source   показать, откуда будут взяты исходники, и выйти
   --sha256 HASH    сверить скачанный архив с контрольной суммой (доп. защита)
   --update         обновление; с --sha256 проверяет пин, без него — обновляет ref
@@ -461,7 +461,7 @@ ${BOLD}Установка StackSentry${RESET}
   PANEL_URL, PANEL_BASE_PATH, PANEL_API_TOKEN, SERVICES
 
 ${BOLD}English${RESET}
-  Install: bash <(curl -Ls .../main/install.sh)
+  Install: bash <(curl -Ls .../release/install.sh)
   Options:  --prefix DIR · --user NAME · --repo owner/name · --ref BRANCH
             --tarball URL · --sha256 HASH · --init systemd|openrc|sysv
             --terminal · --no-terminal · --root-terminal · --no-root-terminal
@@ -942,7 +942,7 @@ EOF
             fail "Исходники не найдены, а репозиторий — заглушка OWNER.
   Укажите свой репозиторий GitHub, например:
       sudo bash install.sh --repo ваш-логин/stacksentry-bot
-  (одной строкой:  sudo bash <(curl -Ls https://raw.githubusercontent.com/ваш-логин/stacksentry-bot/main/install.sh))"
+  (одной строкой:  sudo bash <(curl -Ls https://raw.githubusercontent.com/ваш-логин/stacksentry-bot/release/install.sh))"
         fi
         fail "Не удалось получить исходники. Варианты:
       • свой репозиторий:  --repo owner/name  [--ref ветка]

@@ -44,12 +44,19 @@ def test_bad_repo_falls_back(tmp_path: Path) -> None:
     assert info.repo == updates.DEFAULT_REPO
 
 
+def test_missing_ref_defaults_to_release(tmp_path: Path) -> None:
+    path = tmp_path / "old"
+    path.write_text("SHA=abc\n", encoding="utf-8")
+    info = updates.read_install_info(path)
+    assert info.ref == "release"
+
+
 def test_check_reports_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = _install_file(tmp_path)
 
     def fake_commit(repo: str, ref: str) -> dict[str, object]:
         assert repo == "Hijackery/stacksentry"
-        assert ref == "main"
+        assert ref == "release"
         return {
             "sha": "b" * 40,
             "commit": {

@@ -1,7 +1,8 @@
-"""Проверка обновлений StackSentry без GitHub Releases.
+"""Проверка обновлений StackSentry по релизной ветке.
 
-Релизы и теги проект не публикует: актуальная версия — ветка ``main``.
-Проверка сравнивает установленный commit с последним commit ``main``; если
+Стабильная версия лежит в ветке ``release``; ``main`` — ветка разработки.
+Ветка ``release`` обновляется автоматически после зелёного CI. Проверка
+сравнивает установленный commit с последним commit ``release``; если
 метаданных установки нет, остаётся сравнение версий из ``__init__.py``.
 """
 
@@ -22,6 +23,7 @@ from . import __version__
 from .settings import BASE_DIR
 
 DEFAULT_REPO = "Hijackery/stacksentry"
+DEFAULT_REF = "release"
 INSTALL_FILE = BASE_DIR / ".stacksentry-install"
 _API = "https://api.github.com/repos"
 _RAW = "https://raw.githubusercontent.com"
@@ -91,7 +93,7 @@ def read_install_info(path: Path | None = None) -> InstallInfo:
     # Версию берём из работающего кода: метаданные могли остаться от старой
     # установки, и тогда UI показывал «1.0.0» при уже установленном 1.1.x.
     version = __version__
-    ref = data.get("REF", "") or "main"
+    ref = data.get("REF", "") or DEFAULT_REF
     sha = data.get("SHA", "") or _git_sha(BASE_DIR)
     repo = data.get("REPO", "") or DEFAULT_REPO
     if not _REPO_RE.fullmatch(repo):
@@ -155,13 +157,13 @@ def _parse_date(value: Any) -> str:
 def check_for_update(
     *, install_path: Path | None = None, repo: str | None = None
 ) -> UpdateInfo:
-    """Сравнить установленный commit/версию с последним commit ``main``."""
+    """Сравнить установленный commit/версию с последним commit ``release``."""
     info = read_install_info(install_path)
     target_repo = repo if repo and _REPO_RE.fullmatch(repo) else info.repo
     current_version = info.version or __version__
     current_sha = info.sha
     try:
-        commit = _remote_commit(target_repo, "main")
+        commit = _remote_commit(target_repo, DEFAULT_REF)
         remote_sha = str(commit.get("sha", ""))
         commit_info = commit.get("commit")
         if not isinstance(commit_info, dict):
@@ -171,7 +173,7 @@ def check_for_update(
         author = commit_info.get("author")
         date = author.get("date") if isinstance(author, dict) else ""
         remote_date = _parse_date(date)
-        remote_version = _remote_version(target_repo, "main")
+        remote_version = _remote_version(target_repo, DEFAULT_REF)
     except (httpx.HTTPError, RuntimeError, ValueError, json.JSONDecodeError) as exc:
         return UpdateInfo(
             current_version=current_version,
@@ -214,12 +216,12 @@ def format_update(info: UpdateInfo) -> str:
         return "\n".join(lines)
     lines.extend(
         [
-            f"Последний commit main: {info.remote_short}"
+            f"Последний commit {DEFAULT_REF}: {info.remote_short}"
             + (f" ({info.remote_date})" if info.remote_date else ""),
         ]
     )
     if info.remote_version:
-        lines.append(f"Версия в main: {info.remote_version}")
+        lines.append(f"Версия в {DEFAULT_REF}: {info.remote_version}")
     if info.remote_message:
         lines.append(f"Изменение: {info.remote_message}")
     if info.update_available is True:
