@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import sqlite3
 import time
 from contextlib import suppress
 from dataclasses import asdict, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 
-from telegram import Message
+from telegram import InputFile, Message
+from telegram.constants import ParseMode
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from . import ui
@@ -40,9 +43,12 @@ from .app_utils import (
     _needs_reboot,
     _parse_apt_status,
     _safe_edit,
+    _send_with_retry,
     _split_alerts,
 )
+from .masking import mask_telegram_id
 from .models import MonitorSnapshot, Severity
+from .report import render_report_text, report_document, report_payload, report_slot
 from .update_spool import (
     list_requests,
     prune_statuses,
@@ -59,6 +65,14 @@ logger = logging.getLogger(__name__)
 #: Повтор недоставленных алертов: 30 с, 60, 120… но не реже раза в час.
 ALERT_RETRY_BASE = 30
 ALERT_RETRY_MAX = 3600
+
+#: Ключи bot_meta для расписания отчёта: период и последняя неудачная попытка.
+REPORT_LAST_SLOT_KEY = "report:last_slot"
+REPORT_LAST_ATTEMPT_KEY = "report:last_attempt"
+#: Пауза перед повтором отчёта, который не принял Telegram.
+REPORT_RETRY_SECONDS = 300
+#: Сколько последних записей аудита попадает в файл отчёта.
+REPORT_AUDIT_LIMIT = 20
 
 
 def _ping_heartbeat(url: str) -> None:
@@ -781,6 +795,122 @@ class JobsMixin(BotBase):
                     attempts,
                     delay,
                 )
+
+    async def _report_targets(self) -> list[tuple[int, int | None]]:
+        """Куда слать отчёт: REPORT_CHAT_ID или маршрут дайджестов."""
+        if self.settings.report_chat_id:
+            return [(self.settings.report_chat_id, None)]
+        targets = await self._alert_targets("warning", kind="digest")
+        return cast(list[tuple[int, int | None]], targets)
+
+    async def _send_report_document(
+        self,
+        chat_id: int,
+        payload: dict[str, Any],
+        text: str,
+        *,
+        thread_id: int | None = None,
+    ) -> bool:
+        """Отправляет полный отчёт файлом JSON или CSV."""
+        fmt = self.settings.report_format
+        filename = f"stacksentry-report-{time.strftime('%Y%m%d-%H%M%S')}.{fmt}"
+        data = report_document(payload, fmt).encode("utf-8")
+        try:
+            await asyncio.wait_for(
+                _send_with_retry(
+                    self.app.bot.send_document,
+                    chat_id=chat_id,
+                    document=InputFile(io.BytesIO(data), filename=filename),
+                    caption=text[:1000],
+                    parse_mode=ParseMode.HTML,
+                    **({"message_thread_id": thread_id} if thread_id else {}),
+                ),
+                timeout=30,
+            )
+        except (TelegramError, asyncio.TimeoutError, OSError) as exc:
+            logger.error(
+                "Не удалось отправить файл отчёта в чат %s: %s",
+                mask_telegram_id(chat_id),
+                exc,
+            )
+            return False
+        return True
+
+    async def job_scheduled_report(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Периодический отчёт по расписанию: без дублей и с повтором при сбое."""
+        if not self.settings.report_enabled:
+            return
+        started = time.monotonic()
+        now = time.time()
+        slot = report_slot(
+            now,
+            daily_time=self.settings.report_time,
+            interval_hours=self.settings.report_interval_hours,
+        )
+        last_slot = await asyncio.to_thread(self.storage.get_meta, REPORT_LAST_SLOT_KEY)
+        if not last_slot:
+            # Первый запуск: запоминаем текущий период и ждём следующий.
+            await asyncio.to_thread(self.storage.set_meta, REPORT_LAST_SLOT_KEY, slot)
+            return
+        if slot == last_slot:
+            return
+        attempt = await asyncio.to_thread(
+            self.storage.get_meta, REPORT_LAST_ATTEMPT_KEY
+        )
+        if attempt:
+            saved_slot, _, saved_at = attempt.partition("@")
+            try:
+                attempt_at = float(saved_at)
+            except ValueError:
+                attempt_at = 0.0
+            if saved_slot == slot and now - attempt_at < REPORT_RETRY_SECONDS:
+                return
+        delivered = False
+        error = ""
+        try:
+            snapshot = await self.snapshot()
+            alert_rows = await asyncio.to_thread(self.storage.list_alert_states, 200)
+            audit_rows = await asyncio.to_thread(
+                self.storage.recent_audit, REPORT_AUDIT_LIMIT
+            )
+            payload = report_payload(
+                snapshot,
+                self.settings,
+                alert_rows=alert_rows,
+                audit_rows=audit_rows,
+                now=now,
+            )
+            text = render_report_text(payload, language=self.settings.language)
+            targets = await self._report_targets()
+            delivered = bool(targets)
+            for chat_id, thread_id in targets:
+                ok = await self._notify(
+                    chat_id, text, thread_id=thread_id, force_new=True
+                )
+                if ok and self.settings.report_format in {"json", "csv"}:
+                    ok = await self._send_report_document(
+                        chat_id, payload, text, thread_id=thread_id
+                    )
+                delivered = delivered and ok
+        except Exception as exc:  # noqa: BLE001 — фоновая задача не должна падать
+            logger.exception("Отчёт по расписанию не собран")
+            error = str(exc) or exc.__class__.__name__
+            delivered = False
+        if delivered:
+            await asyncio.to_thread(self.storage.set_meta, REPORT_LAST_SLOT_KEY, slot)
+        else:
+            error = error or "Telegram не принял отчёт"
+            await asyncio.to_thread(
+                self.storage.set_meta, REPORT_LAST_ATTEMPT_KEY, f"{slot}@{int(now)}"
+            )
+            logger.warning("Отчёт по расписанию не доставлен: %s", error)
+        await asyncio.to_thread(
+            self.storage.set_job_status,
+            "scheduled-report",
+            ok=delivered,
+            error=error,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
 
     async def _maybe_morning_digest(self, snapshot: MonitorSnapshot) -> None:
         """После тихих часов шлём короткую сводку о состоянии сервера."""

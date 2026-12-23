@@ -229,6 +229,13 @@ class Settings:
     #: Через сколько минут повторять напоминание о нерешённом алерте (0 = выкл).
     alert_repeat_minutes: int = 0
 
+    #: Периодический отчёт о сервере в Telegram по расписанию.
+    report_enabled: bool = False
+    report_time: str = "09:00"
+    report_interval_hours: int = 0
+    report_chat_id: int | None = None
+    report_format: str = "text"
+
     #: Дополнительные проверки инфраструктуры.
     inode_warn: float = 85.0
     inode_crit: float = 95.0
@@ -394,6 +401,11 @@ def _build_settings() -> Settings:
         alert_digest_chat_id=env_int("ALERT_DIGEST_CHAT_ID", 0) or None,
         alert_digest_topic_id=env_int("ALERT_DIGEST_TOPIC_ID", 0) or None,
         alert_repeat_minutes=env_int("ALERT_REPEAT_MINUTES", 0, minimum=0),
+        report_enabled=env_bool("REPORT_ENABLED", False),
+        report_time=env_str("REPORT_TIME", "09:00").strip() or "09:00",
+        report_interval_hours=env_int("REPORT_INTERVAL_HOURS", 0, minimum=0),
+        report_chat_id=env_int("REPORT_CHAT_ID", 0) or None,
+        report_format=env_str("REPORT_FORMAT", "text").strip().lower() or "text",
         inode_warn=env_float("INODE_WARN", 85.0),
         inode_crit=env_float("INODE_CRIT", 95.0),
         check_failed_units=env_bool("CHECK_FAILED_UNITS", True),
@@ -682,4 +694,8 @@ def _validate(settings: Settings) -> list[str]:
             problems.append(f"{name}={value!r}: ожидается время HH:MM")
     if bool(settings.alert_quiet_start) != bool(settings.alert_quiet_end):
         problems.append("ALERT_QUIET_START и ALERT_QUIET_END задаются вместе")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", settings.report_time):
+        problems.append("REPORT_TIME: ожидается время HH:MM, например 09:00")
+    if settings.report_format not in {"text", "json", "csv"}:
+        problems.append("REPORT_FORMAT: поддерживаются text, json и csv")
     return problems

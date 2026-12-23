@@ -91,6 +91,12 @@ SUB_TG=(
     "17|Уведомлять о восстановлении (0/1)"
     "18|Heartbeat URL"
     "19|Интервал heartbeat, сек"
+    "g|Отчёт по расписанию"
+    "20|Включить отчёт (0/1) (REPORT_ENABLED)"
+    "21|Время отчёта (HH:MM)"
+    "22|Интервал отчёта, часов (0 — раз в день)"
+    "23|Чат для отчёта"
+    "24|Формат отчёта (text/json/csv)"
     "0|Назад"
 )
 
@@ -317,6 +323,7 @@ EDITABLE_KEYS=(
     ALERT_REPEAT_MINUTES ALERT_ESCALATE_MINUTES ALERT_NOTIFY_RECOVERY
     ALERT_QUIET_START ALERT_QUIET_END HEARTBEAT_URL HEARTBEAT_INTERVAL
     INBOUND_TRAFFIC_WARN_GB INBOUND_TRAFFIC_CRIT_GB
+    REPORT_ENABLED REPORT_TIME REPORT_INTERVAL_HOURS REPORT_CHAT_ID REPORT_FORMAT
     PANEL_URL PANEL_BASE_PATH PANEL_API_TOKEN PANEL_TYPE PANEL_USERNAME PANEL_PASSWORD PANEL_VERIFY_TLS PANEL_CA_BUNDLE
     SERVICES DISK_PATH PANEL_TIMEOUT
     CPU_WARN CPU_CRIT MEM_WARN MEM_CRIT DISK_WARN DISK_CRIT
@@ -353,6 +360,12 @@ declare -A KEY_HINT=(
     [HEARTBEAT_INTERVAL]="как часто отправлять heartbeat, секунд (не меньше 30)"
     [INBOUND_TRAFFIC_WARN_GB]="порог израсходованного трафика inbound'а в ГБ для предупреждения; 0 — выключено"
     [INBOUND_TRAFFIC_CRIT_GB]="порог израсходованного трафика inbound'а в ГБ для критического алерта; 0 — выключено"
+    # Отчёт по расписанию
+    [REPORT_ENABLED]="1 — присылать периодический отчёт о сервере в Telegram по расписанию; 0 — выключено"
+    [REPORT_TIME]="время ежедневного отчёта в формате HH:MM, например 09:00; используется, если REPORT_INTERVAL_HOURS=0"
+    [REPORT_INTERVAL_HOURS]="интервал отчёта в часах: 1 и больше — каждые N часов; 0 — раз в день в REPORT_TIME"
+    [REPORT_CHAT_ID]="ID чата для отчёта; пусто — чат дайджестов, общий ALERT_CHAT_ID или личка администраторов"
+    [REPORT_FORMAT]="формат отчёта: text — короткое сообщение; json или csv — ещё и файл с полными данными"
     # Панель
     [PANEL_TYPE]="тип панели: 3x-ui, marzban, marzneshin, pasarguard, remnawave, s-ui, hiddify или outline"
     [PANEL_URL]="адрес панели с http:// или https://, например https://panel.example.com:2053; для Outline — полный адрес с секретным путём"
@@ -443,6 +456,24 @@ check_value() {
             ;;
         ALERT_NOTIFY_RECOVERY)
             case "$value" in 0|1) ;; *) die "ALERT_NOTIFY_RECOVERY: 0 или 1" ;; esac
+            ;;
+        REPORT_ENABLED)
+            case "$value" in 0|1) ;; *) die "REPORT_ENABLED: 0 или 1" ;; esac
+            ;;
+        REPORT_TIME)
+            printf '%s' "$value" | grep -qE '^([01][0-9]|2[0-3]):[0-5][0-9]$' \
+                || die "REPORT_TIME — время HH:MM, например 09:00"
+            ;;
+        REPORT_INTERVAL_HOURS)
+            printf '%s' "$value" | grep -qE '^[0-9]+$' \
+                || die "REPORT_INTERVAL_HOURS — целое число часов (0 — раз в день)"
+            ;;
+        REPORT_CHAT_ID)
+            [ -z "$value" ] || printf '%s' "$value" | grep -qE '^-?[0-9]+$' \
+                || die "REPORT_CHAT_ID — целое число (у групп отрицательное)"
+            ;;
+        REPORT_FORMAT)
+            case "$value" in text|json|csv) ;; *) die "REPORT_FORMAT: text, json или csv" ;; esac
             ;;
         ALERT_COOLDOWN|ALERT_REPEAT_MINUTES|ALERT_ESCALATE_MINUTES|HEARTBEAT_INTERVAL|EXPIRING_SOON_DAYS|CHECK_INTERVAL|ACTION_COOLDOWN|CONFIRM_TTL|COMMAND_TIMEOUT)
             printf '%s' "$value" | grep -qE '^[0-9]+$' || die "$key — целое число"
@@ -1158,6 +1189,11 @@ submenu() {
             tg:17) menu_edit_key ALERT_NOTIFY_RECOVERY ;;
             tg:18) menu_edit_key HEARTBEAT_URL ;;
             tg:19) menu_edit_key HEARTBEAT_INTERVAL ;;
+            tg:20) menu_edit_key REPORT_ENABLED ;;
+            tg:21) menu_edit_key REPORT_TIME ;;
+            tg:22) menu_edit_key REPORT_INTERVAL_HOURS ;;
+            tg:23) menu_edit_key REPORT_CHAT_ID ;;
+            tg:24) menu_edit_key REPORT_FORMAT ;;
             panel:1) menu_edit_key PANEL_TYPE ;;
             panel:2) menu_edit_key PANEL_URL ;;
             panel:3) menu_edit_key PANEL_BASE_PATH ;;

@@ -46,6 +46,14 @@ from .backup import (
     table_counts,
     telegram_send,
 )
+from .masking import (
+    _mask_id_params,
+    mask_telegram_id,
+    safe_value,
+    scrub_params,
+    scrub_text,
+    scrub_value,
+)
 from .monitor import Monitor
 from .settings import ConfigError, Settings, load_settings
 from .storage import Storage
@@ -101,79 +109,6 @@ INCIDENT_ACTION_HINTS = (
 
 logger = logging.getLogger(__name__)
 
-_SECRET_KEYS = {
-    "token",
-    "access_token",
-    "refresh_token",
-    "api_token",
-    "bot_token",
-    "webapp_secret",
-    "secret",
-    "password",
-    "passwd",
-    "pass",
-    "api_key",
-    "access_key",
-    "auth",
-    "authorization",
-    "ticket",
-    "hash",
-    "code",
-    "initdata",
-    "init_data",
-    "signature",
-    "sig",
-    "cookie",
-    "session",
-    "tgwebappdata",
-}
-
-_SECRET_TEXT_RE = re.compile(
-    r"(?i)\b(token|secret|password|passwd|pass|api[_-]?key|access[_-]?key|"
-    r"auth|authorization|ticket|hash|code|initdata|init_data|signature|sig|"
-    r"cookie|session)\b\s*[=:]\s*(['\"]?)([^\s'\"&,;]+)\2"
-)
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{6,}")
-
-
-def mask_telegram_id(value: object, *, keep: int = 4) -> str:
-    """Telegram ID — персональные данные: в API оставляем только хвост."""
-    if value is None or value == "":
-        return "—"
-    text = str(value)
-    return f"…{text[-keep:]}" if len(text) > keep else "…"
-
-
-def scrub_text(value: str) -> str:
-    text = _BEARER_RE.sub("Bearer ***", value)
-    return _SECRET_TEXT_RE.sub(lambda match: f"{match.group(1)}=***", text)
-
-
-def scrub_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            str(key): ("***" if str(key).lower() in _SECRET_KEYS else scrub_value(item))
-            for key, item in value.items()
-        }
-    if isinstance(value, (list, tuple)):
-        return [scrub_value(item) for item in value]
-    if isinstance(value, str):
-        return scrub_text(value)
-    return value
-
-
-def scrub_params(raw: object) -> Any:
-    if not raw:
-        return None
-    if isinstance(raw, (dict, list)):
-        return scrub_value(raw)
-    text = str(raw)
-    try:
-        parsed = json.loads(text)
-    except (TypeError, ValueError):
-        return scrub_text(text)
-    return scrub_value(parsed)
-
 
 def audit_json(row: sqlite3.Row) -> dict[str, Any]:
     result = row["result"]
@@ -186,24 +121,6 @@ def audit_json(row: sqlite3.Row) -> dict[str, Any]:
         "params": scrub_params(row["params"]),
         "result": scrub_text(str(result)) if result else None,
     }
-
-
-_ID_PARAM_KEYS = {"user_id", "target_user_id", "actor_id", "telegram_id"}
-
-
-def _mask_id_params(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            str(key): (
-                mask_telegram_id(item)
-                if str(key).lower() in _ID_PARAM_KEYS and item not in (None, "")
-                else _mask_id_params(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, (list, tuple)):
-        return [_mask_id_params(item) for item in value]
-    return value
 
 
 def terminal_session_id(secret: str, user_id: int) -> str:
@@ -256,10 +173,6 @@ def row_json(row: sqlite3.Row) -> dict[str, Any]:
 
 def safe_row_json(row: sqlite3.Row) -> dict[str, Any]:
     return cast(dict[str, Any], _mask_id_params(row_json(row)))
-
-
-def safe_value(value: Any) -> Any:
-    return _mask_id_params(scrub_value(value))
 
 
 def _searchable(*values: object) -> str:
