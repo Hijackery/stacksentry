@@ -1048,3 +1048,10 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
     assert (new_state / "state.db").read_text(encoding="utf-8") == "sqlite"
     assert not old_prefix.exists()
     assert not old_state.exists()
+
+
+def test_legacy_migration_creates_target_dirs() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    pos_mkdir = text.index('mkdir -p "$PREFIX" "$STATE_DIR"')
+    pos_copy = text.index('cp -a "$old_prefix/.env" "$PREFIX/.env"')
+    assert pos_mkdir < pos_copy
