@@ -1,8 +1,10 @@
 # VPSentra
 
+<p align="center"><img src="assets/logo.svg" alt="VPSentra" width="140"></p>
+
 > Мониторинг VPS, панелей и VPN в Telegram — алерты, история, Mini App и терминал.
 
-[![CI](https://github.com/Hijackery/vpsentra/actions/workflows/ci.yml/badge.svg)](https://github.com/Hijackery/vpsentra/actions/workflows/ci.yml)
+[![CI](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml/badge.svg)](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 ![Platform](https://img.shields.io/badge/platform-systemd%20%7C%20openrc%20%7C%20sysv-4EAA25)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -23,17 +25,17 @@ VPN-панелью, присылает алерты, показывает под
 Текущая версия: **1.29.0**. Стабильная ветка — `release`, разработка — `main`.
 Обновления приходят из `release`: кнопка «Проверить обновления» в боте, раздел
 «Помощь» в Mini App или `sudo vpsentra-menu update-check`. В
-[GitHub Releases](https://github.com/Hijackery/vpsentra/releases) лежат
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases) лежат
 офлайн-архивы для Linux и файл `SHA256SUMS`.
 
 Установка одной командой на Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Офлайн-установка (без скачивания пакетов из сети) — из
-[GitHub Releases](https://github.com/Hijackery/vpsentra/releases):
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases):
 архив для своей ОС и `SHA256SUMS`. Другие способы, локальные установщики
 по ОС и все флаги — в [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -148,13 +150,13 @@ Windows и macOS как сервер не поддерживаются; Mini App
 Одна команда на любом поддерживаемом Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Или через пайп (так можно с `sudo`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
 ```
 
 > Не добавляйте `sudo` к форме `bash <(curl …)`: sudo закрывает файловый
@@ -649,7 +651,7 @@ sudo vpsentra-menu apt-logs 100
 #    AGENT_TOKENS=vps2=длинный-случайный-токен
 # 2. На удалённом сервере:
 curl -fsSLo /tmp/vpsentra-agent.sh \
-  https://raw.githubusercontent.com/Hijackery/vpsentra/release/vpsentra-agent.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/vpsentra-agent.sh
 sudo bash /tmp/vpsentra-agent.sh --central https://panel.example.com \
   --token 'длинный-случайный-токен' --node vps2
 ```
@@ -1057,7 +1059,7 @@ sudo vpsentra-doctor --no-network # без запросов к панели
 
 ```bash
 # обновление (конфиг и состояние сохраняются)
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 
 # то же из меню
 sudo vpsentra-menu          # пункт 24

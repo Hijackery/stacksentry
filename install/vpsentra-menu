@@ -19,7 +19,7 @@ PREFIX="${PREFIX:-/opt/vpsentra}"
 ENV_FILE="${ENV_FILE:-$PREFIX/.env}"
 SERVICE_NAME="${SERVICE_NAME:-vpsentra-bot}"
 SERVICE_USER="${SERVICE_USER:-vpsentra}"
-REPO_URL="${REPO_URL:-https://github.com/Hijackery/vpsentra}"
+REPO_URL="${REPO_URL:-https://github.com/Hijackery/stacksentry}"
 REPO_REF="${REPO_REF:-release}"
 
 # Ответы читаем с терминала: меню может быть запущено и через пайп.
@@ -751,7 +751,7 @@ cmd_update() {
         die "$installer повреждён (синтаксическая ошибка). Скопируйте свежий install.sh из релиза и повторите."
     fi
     if ! grep -q '_installer_tmp' "$installer" 2>/dev/null; then
-        die "$installer устарел или повреждён. Восстановите его: sudo bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh) --update --yes"
+        die "$installer устарел или повреждён. Восстановите его: sudo bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh) --update --yes"
     fi
 
     local sha ref

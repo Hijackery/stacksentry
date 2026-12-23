@@ -34,13 +34,13 @@
 Одна команда на любом поддерживаемом Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Или через пайп (так можно с `sudo`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
 ```
 
 > Не добавляйте `sudo` к форме `bash <(curl …)`: sudo закрывает файловый
@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.
 
 ```bash
 curl -fsSLo /tmp/vpsentra-install.sh \
-  https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh
 sudo bash /tmp/vpsentra-install.sh
 ```
 
@@ -76,7 +76,7 @@ sudo bash /tmp/vpsentra-install.sh
 Из клона репозитория:
 
 ```bash
-git clone https://github.com/Hijackery/vpsentra.git
+git clone https://github.com/Hijackery/stacksentry.git
 cd vpsentra
 sudo bash installers/debian.sh        # подставьте файл своей ОС
 ```
@@ -85,7 +85,7 @@ sudo bash installers/debian.sh        # подставьте файл своей
 
 ```bash
 curl -fsSLo /tmp/vpsentra-debian.sh \
-  https://raw.githubusercontent.com/Hijackery/vpsentra/release/installers/debian.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/installers/debian.sh
 sudo bash /tmp/vpsentra-debian.sh
 ```
 
@@ -94,7 +94,7 @@ sudo bash /tmp/vpsentra-debian.sh
 | Переменная | По умолчанию | Что задаёт |
 |---|---|---|
 | `VPSENTRA_REF` | `release` | Ветка или тег, откуда скачивается `install.sh` |
-| `VPSENTRA_REPO` | `Hijackery/vpsentra` | Репозиторий `owner/name` |
+| `VPSENTRA_REPO` | `Hijackery/stacksentry` | Репозиторий `owner/name` |
 | `VPSENTRA_INSTALLER_URL` | адрес `install.sh` в ветке | Прямой URL основного установщика |
 
 Все остальные дистрибутивы ставятся универсальным `install.sh`: он сам
@@ -104,7 +104,7 @@ sudo bash /tmp/vpsentra-debian.sh
 
 Если серверу нельзя (или не хочется) скачивать пакеты Python из интернета,
 возьмите готовый офлайн-архив со страницы
-[GitHub Releases](https://github.com/Hijackery/vpsentra/releases).
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases).
 Тег релиза — `v<версия>`. В архиве есть код, установщики и папка `wheels/` с
 Python-пакетами: для glibc — Python 3.10–3.13, для Alpine (musl) — 3.11–3.13.
 
@@ -223,7 +223,7 @@ HTTPS-адреса, в меню появятся «📱 Открыть Mini App�
 #   AGENT_TOKENS=vps2=длинный-случайный-токен
 # на удалённом сервере:
 curl -fsSLo /tmp/vpsentra-agent.sh \
-  https://raw.githubusercontent.com/Hijackery/vpsentra/release/vpsentra-agent.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/vpsentra-agent.sh
 sudo bash /tmp/vpsentra-agent.sh --ref release
 ```
 

@@ -1,8 +1,10 @@
 # VPSentra
 
+<p align="center"><img src="assets/logo.svg" alt="VPSentra" width="140"></p>
+
 > VPS, panel and VPN monitoring in Telegram — alerts, history, Mini App and terminal.
 
-[![CI](https://github.com/Hijackery/vpsentra/actions/workflows/ci.yml/badge.svg)](https://github.com/Hijackery/vpsentra/actions/workflows/ci.yml)
+[![CI](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml/badge.svg)](https://github.com/Hijackery/stacksentry/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)](https://www.python.org/)
 ![Platform](https://img.shields.io/badge/platform-systemd%20%7C%20openrc%20%7C%20sysv-4EAA25)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -23,17 +25,17 @@ require confirmation and are available to the administrator only.
 Current version: **1.29.0**. Stable branch: `release`; development: `main`.
 Updates come from `release`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo vpsentra-menu update-check`.
-[GitHub Releases](https://github.com/Hijackery/vpsentra/releases) hold offline
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases) hold offline
 archives for Linux and `SHA256SUMS`.
 
 One-command install on Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Offline install (no package downloads from the network) comes from
-[GitHub Releases](https://github.com/Hijackery/vpsentra/releases): an archive
+[GitHub Releases](https://github.com/Hijackery/stacksentry/releases): an archive
 for your OS and `SHA256SUMS`. Other ways, per-OS local installers and all flags
 are in [docs/INSTALL.md](docs/INSTALL.md) (Russian).
 
@@ -148,13 +150,13 @@ read from `bot.log`, and service state is reported as unavailable. See
 One command on any supported Linux:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 ```
 
 Or through a pipe (this form works with `sudo`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh | sudo bash
 ```
 
 > Do not add `sudo` to `bash <(curl …)`: sudo closes the process-substitution
@@ -644,7 +646,7 @@ Agent installation on a remote server (needs `python3` and `python3-venv`):
 #    AGENT_TOKENS=vps2=long-random-token
 # 2. On the remote server:
 curl -fsSLo /tmp/vpsentra-agent.sh \
-  https://raw.githubusercontent.com/Hijackery/vpsentra/release/vpsentra-agent.sh
+  https://raw.githubusercontent.com/Hijackery/stacksentry/release/vpsentra-agent.sh
 sudo bash /tmp/vpsentra-agent.sh --central https://panel.example.com \
   --token 'long-random-token' --node vps2
 ```
@@ -1036,7 +1038,7 @@ sudo vpsentra-doctor --no-network # skip panel requests
 
 ```bash
 # update (config and state are kept)
-bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/vpsentra/release/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/Hijackery/stacksentry/release/install.sh)
 
 # same from the menu
 sudo vpsentra-menu          # item 24

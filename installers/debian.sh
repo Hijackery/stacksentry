@@ -9,7 +9,7 @@
 set -euo pipefail
 
 REF="${VPSENTRA_REF:-release}"
-REPO="${VPSENTRA_REPO:-Hijackery/vpsentra}"
+REPO="${VPSENTRA_REPO:-Hijackery/stacksentry}"
 INSTALLER_URL="${VPSENTRA_INSTALLER_URL:-https://raw.githubusercontent.com/${REPO}/${REF}/install.sh}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
