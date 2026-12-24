@@ -631,9 +631,51 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert ".key-mod.active" in css
     # Кнопка подписана, а не только значок; на сенсорных панель открыта сразу.
     assert "Клавиши</button>" in html
+    assert 'keysMore.addEventListener("click"' in js
     assert 'keysToggle.addEventListener("pointerdown"' in js
     assert 'matchMedia("(pointer: coarse)")' in js
     assert "setKeysOpen(true)" in js
+
+
+def test_terminal_mobile_layout_and_stability() -> None:
+    """Терминал удобен на телефоне: компактная шапка, клавиатура, клавиатура ОС."""
+    static = Path(__file__).resolve().parent.parent / "vpsentra" / "terminal" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    css = (static / "style.css").read_text(encoding="utf-8")
+    # Шапка: иконки действий и статус с точкой, а не текстовые кнопки.
+    assert 'class="bar-actions"' in html
+    assert 'class="icon-btn"' in html
+    assert 'id="disconnect"' in html
+    # Экранная клавиатура: частые клавиши отдельно, редкие — под «Ещё».
+    assert 'class="keys-primary"' in html
+    assert 'id="keys-extra"' in html
+    assert 'id="keys-more"' in html
+    assert "Ещё" in html
+    assert ".keys-primary" in css
+    assert ".keys-extra" in css
+    # Экранная клавиатура ОС не прячет строку ввода.
+    assert "visualViewport" in js
+    assert "--app-height" in js
+    assert "var(--app-height" in css
+    assert "function scheduleFit(" in js
+    assert "requestAnimationFrame" in js
+    # Производительность: меньше scrollback, пакетная запись, курсор гаснет.
+    assert "scrollback: 2000" in js
+    assert "function flushTerminalWrites(" in js
+    assert "queueTerminalWrite" in js
+    assert "function wakeCursor(" in js
+    assert "cursorBlink" in js
+    # Обрыв связи и выход: без мгновенного сброса на форму входа.
+    assert 'id="lost"' in html
+    assert 'id="lost-login"' in html
+    assert 'id="leave-confirm"' in html
+    assert 'id="leave-ok"' in html
+    assert "соединение потеряно" in js
+    assert "Выйти из терминала?" in html
+    # Два шага входа пронумерованы.
+    assert 'class="step-num"' in html
+    assert ".step-num {" in css
 
 
 def test_terminal_has_clipboard_controls() -> None:

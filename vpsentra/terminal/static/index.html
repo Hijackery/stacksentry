@@ -19,17 +19,62 @@
       <span class="brand">VPSentra</span>
       <span id="mode" class="badge">shell</span>
       <span id="conn" class="conn">подключено</span>
-      <button id="keyboard-toggle" class="ghost key-toggle" type="button"
-              aria-controls="virtual-keys" aria-expanded="false"
-              title="Экранные клавиши: стрелки и спецсимволы">⌨ Клавиши</button>
-      <button id="copy-btn" class="ghost key-toggle" type="button"
-              title="Скопировать выделенный текст или экран терминала">Копировать</button>
-      <button id="paste-btn" class="ghost key-toggle" type="button"
-              title="Вставить текст в терминал">Вставить</button>
-      <button id="disconnect" class="ghost" type="button">Выйти</button>
+      <div class="bar-actions">
+        <button id="copy-btn" class="icon-btn" type="button"
+                aria-label="Копировать"
+                title="Скопировать выделенный текст или экран терминала">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="9" width="11" height="11" rx="2"/>
+            <path d="M5 15V6a2 2 0 0 1 2-2h9"/>
+          </svg>
+        </button>
+        <button id="paste-btn" class="icon-btn" type="button"
+                aria-label="Вставить" title="Вставить текст в терминал">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="5" width="12" height="16" rx="2"/>
+            <path d="M9 5h6v3H9z"/>
+            <path d="M9 12h6M9 16h4"/>
+          </svg>
+        </button>
+        <button id="keyboard-toggle" class="ghost key-toggle" type="button"
+                aria-controls="virtual-keys" aria-expanded="false"
+                title="Экранные клавиши: стрелки и спецсимволы">Клавиши</button>
+        <button id="disconnect" class="icon-btn" type="button"
+                aria-label="Выйти" title="Выйти из терминала">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 17l5-5-5-5"/>
+            <path d="M15 12H3"/>
+            <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/>
+          </svg>
+        </button>
+      </div>
     </header>
     <div id="terminal" class="terminal" aria-label="Терминал сервера"></div>
     <div id="term-toast" class="toast" role="status" hidden></div>
+
+    <div id="lost" class="modal" role="alertdialog" aria-modal="true"
+         aria-labelledby="lost-title" hidden>
+      <div class="modal-card">
+        <strong id="lost-title">Соединение потеряно</strong>
+        <p class="hint">Сессия терминала закрыта. Вывод остался на экране —
+          его можно скопировать. Для входа понадобятся новые коды.</p>
+        <button id="lost-login" class="primary" type="button">Войти снова</button>
+      </div>
+    </div>
+
+    <div id="leave-confirm" class="modal" role="dialog" aria-modal="true"
+         aria-labelledby="leave-title" hidden>
+      <div class="modal-card">
+        <strong id="leave-title">Выйти из терминала?</strong>
+        <p class="hint">Сессия закроется. Для входа понадобятся новые коды
+          TOTP и из Telegram.</p>
+        <div class="modal-actions">
+          <button id="leave-cancel" class="ghost" type="button">Остаться</button>
+          <button id="leave-ok" class="primary" type="button">Выйти</button>
+        </div>
+      </div>
+    </div>
+
     <div id="clip" class="clip" role="dialog" aria-label="Буфер обмена" hidden>
       <div class="clip-bar">
         <strong id="clip-title">Буфер обмена</strong>
@@ -44,55 +89,62 @@
         <button id="clip-send" class="primary" type="button">Вставить в терминал</button>
       </div>
     </div>
+
     <div id="virtual-keys" class="keys" hidden aria-label="Экранная клавиатура терминала">
-      <button class="key" type="button" data-key="esc">Esc</button>
-      <button class="key" type="button" data-key="tab">Tab</button>
-      <button class="key key-mod" type="button" data-mod="ctrl" aria-pressed="false">Ctrl</button>
-      <button class="key key-mod" type="button" data-mod="alt" aria-pressed="false">Alt</button>
-      <button class="key" type="button" data-key="left" aria-label="Стрелка влево">←</button>
-      <button class="key" type="button" data-key="up" aria-label="Стрелка вверх">↑</button>
-      <button class="key" type="button" data-key="down" aria-label="Стрелка вниз">↓</button>
-      <button class="key" type="button" data-key="right" aria-label="Стрелка вправо">→</button>
-      <button class="key" type="button" data-key="home">Home</button>
-      <button class="key" type="button" data-key="end">End</button>
-      <button class="key" type="button" data-key="pgup">PgUp</button>
-      <button class="key" type="button" data-key="pgdn">PgDn</button>
-      <button class="key" type="button" data-key="delete">Del</button>
-      <button class="key" type="button" data-key="backspace" aria-label="Стереть">⌫</button>
-      <button class="key" type="button" data-key="enter" aria-label="Ввод">⏎</button>
-      <button class="key key-wide" type="button" data-key="space">Пробел</button>
-      <button class="key" type="button" data-key="/">/</button>
-      <button class="key" type="button" data-key="-">-</button>
-      <button class="key" type="button" data-key="_">_</button>
-      <button class="key" type="button" data-key="=">=</button>
-      <button class="key" type="button" data-key="+">+</button>
-      <button class="key" type="button" data-key="|">|</button>
-      <button class="key" type="button" data-key="\">\</button>
-      <button class="key" type="button" data-key="~">~</button>
-      <button class="key" type="button" data-key="`">`</button>
-      <button class="key" type="button" data-key="$">$</button>
-      <button class="key" type="button" data-key="*">*</button>
-      <button class="key" type="button" data-key="&amp;">&amp;</button>
-      <button class="key" type="button" data-key="?">?</button>
-      <button class="key" type="button" data-key="!">!</button>
-      <button class="key" type="button" data-key="#">#</button>
-      <button class="key" type="button" data-key="@">@</button>
-      <button class="key" type="button" data-key="%">%</button>
-      <button class="key" type="button" data-key="^">^</button>
-      <button class="key" type="button" data-key=":">:</button>
-      <button class="key" type="button" data-key=";">;</button>
-      <button class="key" type="button" data-key="&quot;">&quot;</button>
-      <button class="key" type="button" data-key="'">'</button>
-      <button class="key" type="button" data-key="[">[</button>
-      <button class="key" type="button" data-key="]">]</button>
-      <button class="key" type="button" data-key="{">{</button>
-      <button class="key" type="button" data-key="}">}</button>
-      <button class="key" type="button" data-key="(">(</button>
-      <button class="key" type="button" data-key=")">)</button>
-      <button class="key" type="button" data-key="&lt;">&lt;</button>
-      <button class="key" type="button" data-key="&gt;">&gt;</button>
-      <button class="key" type="button" data-key=",">,</button>
-      <button class="key" type="button" data-key=".">.</button>
+      <div class="keys-primary">
+        <button class="key" type="button" data-key="esc">Esc</button>
+        <button class="key" type="button" data-key="tab">Tab</button>
+        <button class="key key-mod" type="button" data-mod="ctrl" aria-pressed="false">Ctrl</button>
+        <button class="key key-mod" type="button" data-mod="alt" aria-pressed="false">Alt</button>
+        <button class="key" type="button" data-key="up" aria-label="Стрелка вверх">↑</button>
+        <button class="key" type="button" data-key="down" aria-label="Стрелка вниз">↓</button>
+        <button class="key" type="button" data-key="left" aria-label="Стрелка влево">←</button>
+        <button class="key" type="button" data-key="right" aria-label="Стрелка вправо">→</button>
+        <button class="key key-enter" type="button" data-key="enter" aria-label="Ввод">⏎</button>
+        <button class="key key-more" id="keys-more" type="button"
+                aria-controls="keys-extra" aria-expanded="false">Ещё</button>
+      </div>
+      <div id="keys-extra" class="keys-extra" hidden>
+        <button class="key" type="button" data-key="home">Home</button>
+        <button class="key" type="button" data-key="end">End</button>
+        <button class="key" type="button" data-key="pgup">PgUp</button>
+        <button class="key" type="button" data-key="pgdn">PgDn</button>
+        <button class="key" type="button" data-key="delete">Del</button>
+        <button class="key" type="button" data-key="backspace" aria-label="Стереть">⌫</button>
+        <button class="key key-wide" type="button" data-key="space">Пробел</button>
+        <button class="key" type="button" data-key="/">/</button>
+        <button class="key" type="button" data-key="-">-</button>
+        <button class="key" type="button" data-key="_">_</button>
+        <button class="key" type="button" data-key="=">=</button>
+        <button class="key" type="button" data-key="+">+</button>
+        <button class="key" type="button" data-key="|">|</button>
+        <button class="key" type="button" data-key="\">\</button>
+        <button class="key" type="button" data-key="~">~</button>
+        <button class="key" type="button" data-key="`">`</button>
+        <button class="key" type="button" data-key="$">$</button>
+        <button class="key" type="button" data-key="*">*</button>
+        <button class="key" type="button" data-key="&amp;">&amp;</button>
+        <button class="key" type="button" data-key="?">?</button>
+        <button class="key" type="button" data-key="!">!</button>
+        <button class="key" type="button" data-key="#">#</button>
+        <button class="key" type="button" data-key="@">@</button>
+        <button class="key" type="button" data-key="%">%</button>
+        <button class="key" type="button" data-key="^">^</button>
+        <button class="key" type="button" data-key=":">:</button>
+        <button class="key" type="button" data-key=";">;</button>
+        <button class="key" type="button" data-key="&quot;">&quot;</button>
+        <button class="key" type="button" data-key="'">'</button>
+        <button class="key" type="button" data-key="[">[</button>
+        <button class="key" type="button" data-key="]">]</button>
+        <button class="key" type="button" data-key="{">{</button>
+        <button class="key" type="button" data-key="}">}</button>
+        <button class="key" type="button" data-key="(">(</button>
+        <button class="key" type="button" data-key=")">)</button>
+        <button class="key" type="button" data-key="&lt;">&lt;</button>
+        <button class="key" type="button" data-key="&gt;">&gt;</button>
+        <button class="key" type="button" data-key=",">,</button>
+        <button class="key" type="button" data-key=".">.</button>
+      </div>
     </div>
   </main>
 
@@ -103,15 +155,25 @@
       <p class="sub">Нужны два кода: из приложения-аутентификатора (TOTP) и
         из сообщения бота в Telegram.</p>
 
-      <label for="totp">Код TOTP (2FA)</label>
-      <input id="totp" inputmode="numeric" autocomplete="one-time-code"
-             pattern="[0-9]*" maxlength="6" placeholder="000000" required>
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num" aria-hidden="true">1</span>
+          <label for="totp">Код TOTP (2FA)</label>
+        </div>
+        <input id="totp" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]*" maxlength="6" placeholder="000000" required>
+      </div>
 
-      <label for="code">Код из Telegram</label>
-      <input id="code" inputmode="numeric" autocomplete="one-time-code"
-             pattern="[0-9]*" maxlength="6" placeholder="000000" required>
-      <button id="send-code" class="ghost" type="button">Получить код в Telegram</button>
-      <p id="code-status" class="hint" role="status"></p>
+      <div class="step">
+        <div class="step-head">
+          <span class="step-num" aria-hidden="true">2</span>
+          <label for="code">Код из Telegram</label>
+        </div>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]*" maxlength="6" placeholder="000000" required>
+        <button id="send-code" class="ghost" type="button">Получить код в Telegram</button>
+        <p id="code-status" class="hint" role="status"></p>
+      </div>
 
       <label id="root-row" class="check" hidden>
         <input id="root" type="checkbox" checked>

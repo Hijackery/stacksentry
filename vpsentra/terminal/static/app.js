@@ -16,6 +16,13 @@
   const connEl = $("conn");
   const keysToggle = $("keyboard-toggle");
   const keysEl = $("virtual-keys");
+  const keysMore = $("keys-more");
+  const keysExtra = $("keys-extra");
+  const lostEl = $("lost");
+  const lostLoginBtn = $("lost-login");
+  const leaveEl = $("leave-confirm");
+  const leaveCancelBtn = $("leave-cancel");
+  const leaveOkBtn = $("leave-ok");
   const copyBtn = $("copy-btn");
   const pasteBtn = $("paste-btn");
   const toastEl = $("term-toast");
@@ -71,6 +78,12 @@
   let term = null;
   let fit = null;
   let rootSession = false;
+  let fitFrame = 0;
+  let writeFrame = 0;
+  let writeQueue = [];
+  let idleTimer = 0;
+  let lastCols = 0;
+  let lastRows = 0;
   const keyMods = { ctrl: false, alt: false };
 
   // Последовательности для экранных клавиш: однобуквенные символы берутся из
@@ -123,7 +136,75 @@
 
   function sendTerminal(data) {
     if (!data) return;
+    wakeCursor();
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(data);
+  }
+
+  // Экранная клавиатура и системная клавиатура меняют видимую высоту.
+  // Терминал подстраивается под visualViewport, чтобы строка ввода не уезжала.
+  function updateViewport() {
+    const height = window.visualViewport
+      ? window.visualViewport.height
+      : window.innerHeight;
+    if (height > 0) {
+      document.documentElement.style.setProperty("--app-height", `${Math.round(height)}px`);
+    }
+    scheduleFit();
+  }
+
+  function scheduleFit() {
+    if (fitFrame) return;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0;
+      if (fit && term && !wrap.hidden) {
+        fit.fit();
+        sendResize();
+      }
+    });
+  }
+
+  // Вывод сервера приходит пачками. Копим его до кадра и пишем одним куском,
+  // чтобы на телефоне не было лишних перерисовок.
+  function flushTerminalWrites() {
+    writeFrame = 0;
+    if (!term || !writeQueue.length) return;
+    let size = 0;
+    for (const chunk of writeQueue) size += chunk.length;
+    const merged = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of writeQueue) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    writeQueue = [];
+    term.write(merged);
+  }
+
+  function queueTerminalWrite(chunk) {
+    writeQueue.push(chunk);
+    if (writeFrame) return;
+    if (document.hidden) {
+      flushTerminalWrites();
+      return;
+    }
+    writeFrame = requestAnimationFrame(flushTerminalWrites);
+  }
+
+  function setCursorBlink(on) {
+    if (term && term.options && term.options.cursorBlink !== on) {
+      term.options.cursorBlink = on;
+    }
+  }
+
+  // Мигающий курсор — лишняя перерисовка. После 15 секунд без ввода выключаем
+  // его, а на первом нажатии включаем снова.
+  function wakeCursor() {
+    setCursorBlink(true);
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      setCursorBlink(false);
+      idleTimer = 0;
+    }, 15000);
   }
 
   function updateModButtons() {
@@ -156,6 +237,9 @@
 
   function sendResize() {
     if (!socket || socket.readyState !== WebSocket.OPEN || !term) return;
+    if (term.cols === lastCols && term.rows === lastRows) return;
+    lastCols = term.cols;
+    lastRows = term.rows;
     socket.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
   }
 
@@ -305,17 +389,21 @@
         throw new Error("Не загрузился xterm.js. Обновите страницу.");
       }
       if (!term) {
+        const mobile = Boolean(
+          window.matchMedia && window.matchMedia("(pointer: coarse)").matches
+        );
         term = new window.Terminal({
           cursorBlink: true,
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-          fontSize: 14,
+          fontSize: mobile || window.innerWidth < 480 ? 13 : 14,
           theme: {
             background: "#0b0f14",
             foreground: "#e6edf3",
             cursor: "#4cc2ff",
-            selectionBackground: "#223041",
+            cursorAccent: "#04202d",
+            selectionBackground: "rgba(76, 194, 255, .28)",
           },
-          scrollback: 5000,
+          scrollback: 2000,
         });
         fit = new window.FitAddon.FitAddon();
         term.loadAddon(fit);
@@ -326,9 +414,15 @@
         term.onResize(sendResize);
       }
       login.hidden = true;
+      if (lostEl) lostEl.hidden = true;
+      if (leaveEl) leaveEl.hidden = true;
+      updateViewport();
       fit.fit();
+      lastCols = 0;
+      lastRows = 0;
       sendResize();
       term.focus();
+      wakeCursor();
     } catch (error) {
       wrap.hidden = true;
       login.hidden = false;
@@ -343,7 +437,18 @@
       socket.close();
       socket = null;
     }
+    if (fitFrame) cancelAnimationFrame(fitFrame);
+    if (writeFrame) cancelAnimationFrame(writeFrame);
+    fitFrame = 0;
+    writeFrame = 0;
+    writeQueue = [];
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = 0;
+    lastCols = 0;
+    lastRows = 0;
     closeClip();
+    if (lostEl) lostEl.hidden = true;
+    if (leaveEl) leaveEl.hidden = true;
     wrap.hidden = true;
     login.hidden = false;
     setConnected(false, text || "отключено");
@@ -413,20 +518,29 @@
       socket.binaryType = "arraybuffer";
       socket.onopen = () => {
         setConnected(true, "подключено");
+        lastCols = 0;
+        lastRows = 0;
         sendResize();
         term.focus();
+        wakeCursor();
       };
       socket.onmessage = (event) => {
-        term.write(new Uint8Array(event.data));
+        queueTerminalWrite(new Uint8Array(event.data));
       };
       socket.onclose = (event) => {
-        stopTerminal("сессия завершена");
-        if (event.code !== 1000) {
-          setError("Не удалось открыть терминал (код " + event.code + "). Повторите вход.");
+        socket = null;
+        if (event.code === 1000) {
+          stopTerminal("сессия завершена");
+          return;
         }
+        // Тикет одноразовый: тихо переподключиться нельзя. Оставляем вывод
+        // на экране, чтобы его можно было скопировать, и предлагаем войти снова.
+        if (leaveEl) leaveEl.hidden = true;
+        setConnected(false, "соединение потеряно");
+        if (lostEl) lostEl.hidden = false;
       };
       socket.onerror = () => {
-        setError("Ошибка соединения с терминалом.");
+        setConnected(false, "ошибка связи");
       };
     } catch (error) {
       setError(error.message || "Ошибка входа.");
@@ -436,13 +550,34 @@
 
   connectBtn.addEventListener("click", connect);
   sendCodeBtn.addEventListener("click", requestCode);
+  if (lostLoginBtn) {
+    lostLoginBtn.addEventListener("click", () => stopTerminal("сессия завершена"));
+  }
+  if (leaveCancelBtn) {
+    leaveCancelBtn.addEventListener("click", () => {
+      if (leaveEl) leaveEl.hidden = true;
+      if (term) term.focus();
+    });
+  }
+  if (leaveOkBtn) {
+    leaveOkBtn.addEventListener("click", () => {
+      if (leaveEl) leaveEl.hidden = true;
+      stopTerminal("вы вышли");
+    });
+  }
   codeEl.addEventListener("keydown", (event) => {
     if (event.key === "Enter") connect();
   });
   totpEl.addEventListener("keydown", (event) => {
     if (event.key === "Enter") connect();
   });
-  $("disconnect").addEventListener("click", () => stopTerminal("вы вышли"));
+  $("disconnect").addEventListener("click", () => {
+    if (leaveEl) {
+      leaveEl.hidden = false;
+    } else {
+      stopTerminal("вы вышли");
+    }
+  });
   if (copyBtn) copyBtn.addEventListener("click", copyTerminal);
   if (pasteBtn) pasteBtn.addEventListener("click", pasteTerminal);
   if (clipEl) {
@@ -482,6 +617,11 @@
     "keydown",
     (event) => {
       if (wrap.hidden) return;
+      if (event.key === "Escape" && leaveEl && !leaveEl.hidden) {
+        leaveEl.hidden = true;
+        if (term) term.focus();
+        return;
+      }
       const mod = event.ctrlKey || event.metaKey;
       if (!mod || !event.shiftKey) return;
       const key = String(event.key || "").toLowerCase();
@@ -501,11 +641,16 @@
       keysEl.hidden = !open;
       keysToggle.setAttribute("aria-expanded", open ? "true" : "false");
       keysToggle.classList.toggle("active", open);
-      if (fit && term) {
-        fit.fit();
-        sendResize();
-      }
+      scheduleFit();
     };
+    if (keysMore && keysExtra) {
+      keysMore.addEventListener("click", () => {
+        const open = keysExtra.hidden;
+        keysExtra.hidden = !open;
+        keysMore.setAttribute("aria-expanded", open ? "true" : "false");
+        scheduleFit();
+      });
+    }
     keysToggle.addEventListener("click", () => {
       setKeysOpen(keysEl.hidden);
       // На телефоне после нажатия возвращаем фокус в терминал, чтобы не
@@ -528,7 +673,7 @@
     keysEl.addEventListener("click", (event) => {
       const target = event.target;
       const button = target && target.closest ? target.closest("button") : null;
-      if (!button) return;
+      if (!button || button === keysMore) return;
       const mod = button.dataset.mod;
       if (mod && mod in keyMods) {
         keyMods[mod] = !keyMods[mod];
@@ -548,12 +693,19 @@
       setKeysOpen(true);
     }
   }
-  window.addEventListener("resize", () => {
-    if (fit && term) {
-      fit.fit();
-      sendResize();
+  window.addEventListener("resize", updateViewport);
+  window.addEventListener("orientationchange", updateViewport);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", updateViewport);
+    window.visualViewport.addEventListener("scroll", updateViewport);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      flushTerminalWrites();
+      updateViewport();
     }
   });
+  updateViewport();
 
   loadHealth();
 })();
