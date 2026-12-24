@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-PREFIX = Path(os.environ.get("PREFIX", "/opt/stacksentry"))
+PREFIX = Path(os.environ.get("PREFIX", "/opt/vpsentra"))
 MENU_FILE = PREFIX / "install" / "vpsentra-menu"
 ENV_FILE = PREFIX / ".env"
 BIN = "/usr/local/bin/vpsentra-menu"
