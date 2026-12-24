@@ -1012,7 +1012,12 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
     new_state = tmp_path / "new-state"
     old_prefix.mkdir()
     old_state.mkdir()
-    (old_prefix / ".env").write_text("TELEGRAM_BOT_TOKEN=123:abc\n", encoding="utf-8")
+    (old_prefix / ".env").write_text(
+        "TELEGRAM_BOT_TOKEN=123:abc\n"
+        f"STATE_PATH={old_state}/state.db\n"
+        f"LOG_PATH={old_state}/bot.log\n",
+        encoding="utf-8",
+    )
     (old_state / "state.db").write_text("sqlite", encoding="utf-8")
 
     fake_bin = tmp_path / "bin"
@@ -1029,6 +1034,7 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
             "ok() { :; }",
             f'PREFIX="{new_prefix}"',
             f'STATE_DIR="{new_state}"',
+            'SERVICE_USER="vpsentra"',
             f'LEGACY_PREFIX="{old_prefix}"',
             f'LEGACY_STATE="{old_state}"',
             f'PATH="{fake_bin}:$PATH"',
@@ -1042,9 +1048,12 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
         ["bash", "-c", script], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
-    assert (new_prefix / ".env").read_text(encoding="utf-8") == (
-        "TELEGRAM_BOT_TOKEN=123:abc\n"
-    )
+    env_text = (new_prefix / ".env").read_text(encoding="utf-8")
+    assert "TELEGRAM_BOT_TOKEN=123:abc" in env_text
+    assert f"STATE_PATH={new_state}/state.db" in env_text
+    assert f"LOG_PATH={new_state}/bot.log" in env_text
+    assert "/var/lib/stacksentry" not in env_text
+    assert "old-state" not in env_text
     assert (new_state / "state.db").read_text(encoding="utf-8") == "sqlite"
     assert not old_prefix.exists()
     assert not old_state.exists()
