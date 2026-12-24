@@ -743,6 +743,9 @@ migrate_legacy_stacksentry() {
         || cp -a "$old_prefix/.env" "$PREFIX/.env" 2>/dev/null || true
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db" 2>/dev/null || true
+    chown -R "$SERVICE_USER":"${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR" 2>/dev/null || true
+    chmod 750 "$STATE_DIR" 2>/dev/null || true
+    [ ! -f "$STATE_DIR/state.db" ] || chmod 640 "$STATE_DIR/state.db" 2>/dev/null || true
     if [ -f "$PREFIX/.env" ]; then
         sed -i \
             -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
