@@ -56,6 +56,14 @@ update_pin() {
     # Пин обновления хранится в root-owned конфиге и задаётся оператором.
     # Пин опционален: без него self-update идёт из UPDATE_REF (по умолчанию release).
     [ -r "$PREFIX_CONF" ] || return 1
+    # Конфиг подключается как shell-код от root: проверяем владельца и права.
+    [ "$(stat -c '%u' "$PREFIX_CONF" 2>/dev/null || echo '')" = "0" ] \
+        || die "$PREFIX_CONF должен принадлежать root"
+    local _mode
+    _mode="$(stat -c '%a' "$PREFIX_CONF" 2>/dev/null || echo '')"
+    case "$_mode" in
+        *[2367]) die "$PREFIX_CONF доступен на запись группе/другим" ;;
+    esac
     (
         # shellcheck disable=SC1090
         . "$PREFIX_CONF"
@@ -116,8 +124,14 @@ priv_state_dir() {
     # Root-воркеры пишут сюда, а не в STATE_DIR сервисного пользователя:
     # иначе подложенный symlink (apt-upgrade.status -> /etc/sudoers) заставил бы
     # root писать в чужой файл. Каталог root-owned 0700, сервис его не меняет.
-    local dir="${STATE_DIR:-/var/lib/vpsentra}/root"
+    # Каталог лежит рядом со STATE_DIR, а не внутри него: STATE_DIR принадлежит
+    # сервисному пользователю, и тот мог бы переименовать вложенный root/
+    # и подменить его symlink. Родитель /var/lib принадлежит root.
+    local base="${STATE_DIR:-/var/lib/vpsentra}"
+    local dir="${base%/}-root"
+    [ ! -L "$dir" ] || die "$dir не должен быть symlink"
     mkdir -p "$dir" 2>/dev/null || die "не удалось создать $dir"
+    [ ! -L "$dir" ] || die "$dir не должен быть symlink"
     chown root:root "$dir" 2>/dev/null || true
     chmod 0700 "$dir" 2>/dev/null || true
     printf '%s' "$dir"
@@ -160,7 +174,9 @@ apt_enqueue() {
     fi
     # 2) Transient-юнит.
     if command -v systemd-run >/dev/null 2>&1; then
-        local srun_err="/tmp/vpsentra-ctl-systemd-run.$$"
+        local srun_err
+        srun_err="$(mktemp /tmp/vpsentra-ctl-systemd-run.XXXXXX)" || \
+            die "не удалось создать временный файл"
         if systemd-run --quiet --unit="$unit" --collect \
             --description="$description" \
             --property=Type=exec \

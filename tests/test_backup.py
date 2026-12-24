@@ -82,6 +82,22 @@ def test_config_snapshot_has_no_secrets(make_settings: Callable[..., Settings]) 
         assert secret not in text
 
 
+def test_load_dump_rejects_attach_and_keeps_normal_dump(
+    storage: Storage, make_settings: Callable[..., Settings]
+) -> None:
+    settings = make_settings()
+    malicious = make_payload("ATTACH DATABASE '/etc/passwd' AS stolen;", settings)
+    with pytest.raises(BackupError):
+        load_dump(malicious)
+
+    storage.set_alert_state("rule:cpu", "warning", changed_at=100.0)
+    good = load_dump(make_payload(storage.snapshot_sql(), settings))
+    try:
+        assert table_counts(good)["alert_state"] == 1
+    finally:
+        good.close()
+
+
 def test_dump_restore_rows_and_diff(
     storage: Storage, make_settings: Callable[..., Settings]
 ) -> None:

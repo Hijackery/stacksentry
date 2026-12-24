@@ -1015,7 +1015,8 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
     (old_prefix / ".env").write_text(
         "TELEGRAM_BOT_TOKEN=123:abc\n"
         f"STATE_PATH={old_state}/state.db\n"
-        f"LOG_PATH={old_state}/bot.log\n",
+        f"LOG_PATH={old_state}/bot.log\n"
+        "SUDO_WRAPPER=/usr/local/bin/stacksentry-ctl\n",
         encoding="utf-8",
     )
     (old_state / "state.db").write_text("sqlite", encoding="utf-8")
@@ -1054,6 +1055,8 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
     assert f"STATE_PATH={new_state}/state.db" in env_text
     assert f"LOG_PATH={new_state}/bot.log" in env_text
     assert "/var/lib/stacksentry" not in env_text
+    assert "SUDO_WRAPPER=/usr/local/bin/vpsentra-ctl" in env_text
+    assert "stacksentry-ctl" not in env_text
     assert "old-state" not in env_text
     assert (new_state / "state.db").read_text(encoding="utf-8") == "sqlite"
     assert not old_prefix.exists()
@@ -1119,7 +1122,21 @@ def test_env_paths_normalized_on_every_install() -> None:
     assert "s#/var/lib/stacksentry#$STATE_DIR#g" in block
     assert "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" in block
     assert "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" in block
+    assert "s#^SUDO_WRAPPER=.*#SUDO_WRAPPER=$WRAPPER_PATH#" in block
     assert "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" in block
+
+
+def test_migration_stops_old_webapp_and_normalizes_wrapper() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    block = text[
+        text.index("migrate_legacy_stacksentry() {") : text.index(
+            "migrate_legacy_stacksentry\n"
+        )
+    ]
+    assert 'systemctl disable --now "stacksentry-webapp.service"' in block
+    assert "s#^SUDO_WRAPPER=.*#SUDO_WRAPPER=" in block
+    # root-каталог обёртки не должен лежать внутри каталога сервисного пользователя
+    assert 'install -d -m 0700 -o root -g root "${STATE_DIR%/}-root"' in text
 
 
 def test_caddy_does_not_bind_443_when_using_8443() -> None:

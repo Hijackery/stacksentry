@@ -277,6 +277,24 @@ def decrypt_payload(envelope_text: str, passphrase: str) -> dict[str, Any]:
     return payload
 
 
+def _safe_dump_authorizer(
+    action: int,
+    arg1: str | None,
+    arg2: str | None,
+    dbname: str | None,
+    source: str | None,
+) -> int:
+    """Не даём дампу подключать чужие файлы и вызывать load_extension."""
+    attach = getattr(sqlite3, "SQLITE_ATTACH", 24)
+    detach = getattr(sqlite3, "SQLITE_DETACH", 25)
+    function = getattr(sqlite3, "SQLITE_FUNCTION", 31)
+    if action in {attach, detach}:
+        return sqlite3.SQLITE_DENY
+    if action == function and str(arg2 or "").lower() == "load_extension":
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
 def load_dump(payload: dict[str, Any]) -> sqlite3.Connection:
     compressed = _unb64(str(payload.get("dump", "")), "дамп")
     try:
@@ -287,6 +305,7 @@ def load_dump(payload: dict[str, Any]) -> sqlite3.Connection:
         raise BackupError("дамп слишком большой")
     conn = sqlite3.connect(":memory:")
     try:
+        conn.set_authorizer(_safe_dump_authorizer)
         conn.executescript(dump)
         check = conn.execute("PRAGMA integrity_check").fetchone()
         if not check or check[0] != "ok":

@@ -731,11 +731,15 @@ migrate_legacy_stacksentry() {
         systemctl disable --now "${old_service}.service" >/dev/null 2>&1 || true
         systemctl disable --now "stacksentry-terminal.service" >/dev/null 2>&1 || true
         systemctl disable --now "stacksentry-self-update.service" >/dev/null 2>&1 || true
+        # Старый webapp мог держать порт 8787: без остановки новый не запустится.
+        systemctl disable --now "stacksentry-webapp.service" >/dev/null 2>&1 || true
     elif command -v rc-service >/dev/null 2>&1; then
         rc-service "$old_service" stop >/dev/null 2>&1 || true
+        rc-service stacksentry-webapp stop >/dev/null 2>&1 || true
         rc-update del "$old_service" default >/dev/null 2>&1 || true
     elif command -v service >/dev/null 2>&1; then
         service "$old_service" stop >/dev/null 2>&1 || true
+        service stacksentry-webapp stop >/dev/null 2>&1 || true
     fi
 
     mkdir -p "$PREFIX" "$STATE_DIR" 2>/dev/null || true
@@ -743,6 +747,10 @@ migrate_legacy_stacksentry() {
         || cp -a "$old_prefix/.env" "$PREFIX/.env" 2>/dev/null || true
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db" 2>/dev/null || true
+    if [ ! -f "$WEBAPP_HOME/state.db" ] && [ -f /var/lib/stacksentry-webapp/state.db ]; then
+        mkdir -p "$WEBAPP_HOME" 2>/dev/null || true
+        cp -a /var/lib/stacksentry-webapp/state.db "$WEBAPP_HOME/state.db" 2>/dev/null || true
+    fi
     chown -R "$SERVICE_USER":"${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR" 2>/dev/null || true
     chmod 750 "$STATE_DIR" 2>/dev/null || true
     [ ! -f "$STATE_DIR/state.db" ] || chmod 640 "$STATE_DIR/state.db" 2>/dev/null || true
@@ -751,6 +759,7 @@ migrate_legacy_stacksentry() {
             -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
             -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
             -e "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" \
+            -e "s#^SUDO_WRAPPER=.*#SUDO_WRAPPER=${WRAPPER_PATH:-/usr/local/bin/vpsentra-ctl}#" \
             -e "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" \
             -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
             -e "s#/opt/stacksentry#$PREFIX#g" \
@@ -783,8 +792,9 @@ migrate_legacy_stacksentry() {
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     rm -rf "$old_prefix" "$old_state" /etc/stacksentry \
-           /var/lib/stacksentry-term /var/lib/stacksentry-shell 2>/dev/null || true
-    for _old_user in stacksentry stacksentry-term stacksentry-shell; do
+           /var/lib/stacksentry-term /var/lib/stacksentry-shell \
+           /var/lib/stacksentry-webapp 2>/dev/null || true
+    for _old_user in stacksentry stacksentry-term stacksentry-shell stacksentry-webapp; do
         id "$_old_user" >/dev/null 2>&1 && userdel "$_old_user" >/dev/null 2>&1 || true
     done
     [ "$found" -eq 1 ] && ok "Старая установка stacksentry удалена, токены и state.db сохранены."
@@ -1243,6 +1253,7 @@ if [ -f "$ENV_FILE" ]; then
         -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
         -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
         -e "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" \
+        -e "s#^SUDO_WRAPPER=.*#SUDO_WRAPPER=$WRAPPER_PATH#" \
         -e "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" \
         -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
         -e "s#/opt/stacksentry#$PREFIX#g" \
@@ -1989,7 +2000,7 @@ install -d -m 0770 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" \
 # setgid: файлы из webapp наследуют группу бота, а не webapp.
 chmod 2770 "$STATE_DIR/update"
 # Root-воркеры (apt/release) пишут только в отдельный root-owned каталог.
-install -d -m 0700 -o root -g root "$STATE_DIR/root"
+install -d -m 0700 -o root -g root "${STATE_DIR%/}-root"
 rm -f "$STATE_DIR"/apt-*.status "$STATE_DIR"/apt-*.packages "$STATE_DIR"/apt-*.log 2>/dev/null || true
 rm -rf "$STATE_DIR/release-upgrade" 2>/dev/null || true
 ok "Файлы на месте (код — root, состояние — $SERVICE_USER в $STATE_DIR)"

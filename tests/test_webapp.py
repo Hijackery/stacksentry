@@ -1870,6 +1870,33 @@ def test_webapp_uses_own_state_path_from_env(
     assert config.settings.state_path == own_state
 
 
+def test_webapp_starts_without_bot_database(
+    tmp_path: Path, make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    """Мини-App не должна падать с 502, пока базы бота ещё нет."""
+    from dataclasses import replace
+
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    config = replace(
+        _config(settings), bot_state_path=tmp_path / "missing" / "state.db"
+    )
+    app = create_app(
+        config,
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert client.get("/healthz").status_code == 200
+    login = client.post(
+        "/api/session",
+        json={"initData": _init_data(settings.telegram_token, nonce="no-bot-db")},
+    )
+    assert login.status_code == 200, login.text
+    status = client.get("/api/status")
+    assert status.status_code == 200, status.text
+    assert "freshness" in status.json()
+
+
 def test_metrics_non_ascii_token_returns_401(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:

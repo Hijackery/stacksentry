@@ -100,6 +100,17 @@ def test_wrapper_is_syntactically_valid() -> None:
     subprocess.run(["bash", "-n", str(WRAPPER)], check=True, timeout=30)
 
 
+def test_wrapper_avoids_predictable_tmp_and_user_owned_root_dir() -> None:
+    text = WRAPPER.read_text(encoding="utf-8")
+    assert "/tmp/vpsentra-ctl-systemd-run.$$" not in text
+    assert "mktemp /tmp/vpsentra-ctl-systemd-run.XXXXXX" in text
+    assert 'local dir="${base%/}-root"' in text
+    assert '[ ! -L "$dir" ]' in text
+    # Конфиг с пином читается только после проверки владельца и прав.
+    block = text[text.index("update_pin() {") : text.index("install_prefix() {")]
+    assert "должен принадлежать root" in block
+
+
 def _systemctl_shim(directory: Path, active: bool) -> None:
     shim = directory / "systemctl"
     shim.write_text(
@@ -213,7 +224,7 @@ def test_apt_upgrade_falls_back_when_systemd_run_denied(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "в фоне" in result.stdout
-    assert (state / "root" / "apt-upgrade.log").exists()
+    assert (state.parent / "state-root" / "apt-upgrade.log").exists()
 
 
 def test_dist_upgrade_uses_writable_home(tmp_path: Path) -> None:
@@ -241,7 +252,7 @@ def test_dist_upgrade_uses_writable_home(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"HOME={state}/root/release-upgrade" in result.stdout
+    assert f"HOME={state}-root/release-upgrade" in result.stdout
     assert "Доступно релиз-обновление" in result.stdout
 
 
