@@ -199,7 +199,11 @@ button{{padding:9px 14px;border:0;border-radius:8px;background:var(--accent);col
 def _authorized(handler: BaseHTTPRequestHandler) -> bool:
     parsed = urlparse(handler.path)
     token = parse_qs(parsed.query).get("token", [""])[0]
-    return secrets.compare_digest(token, TOKEN)
+    if token and secrets.compare_digest(token, TOKEN):
+        return True
+    cookie = handler.headers.get("Cookie", "")
+    match = re.search(r"vpsentra_gui_token=([A-Za-z0-9_-]+)", cookie)
+    return bool(match and secrets.compare_digest(match.group(1), TOKEN))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -213,11 +217,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _redirect(self, group: str, *, edit: str = "") -> None:
-        # В Location попадают только фиксированные токен и whitelist разделов.
-        safe_group = group if group in dict(GROUPS) else ""
-        target = f"/?token={TOKEN}&g={safe_group}"
-        if edit and re.fullmatch(r"[A-Z0-9_]+", edit):
-            target += f"&edit={edit}"
+        # Location строится только из индекса фиксированного списка разделов.
+        idx = next((i for i, (key, _) in enumerate(GROUPS) if key == group), 0)
+        target = f"/?g={idx}"
+        if edit and re.fullmatch(r"[A-Z][A-Z0-9_]*", edit):
+            edit_idx = sorted(
+                {a.split(None, 1)[1] for a in CMD_MAP}
+                | {
+                    m.group(1)
+                    for m in re.finditer(r"menu_edit_key ([A-Z][A-Z0-9_]*)",
+                                         MENU_FILE.read_text(encoding="utf-8"))
+                }
+            )
+            if edit in edit_idx:
+                target += f"&edit={edit_idx.index(edit)}"
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", target)
         self.end_headers()
@@ -227,9 +240,38 @@ class Handler(BaseHTTPRequestHandler):
             self._send("Токен неверен. Перезапустите vpsentra-gui.", HTTPStatus.UNAUTHORIZED)
             return
         qs = parse_qs(urlparse(self.path).query)
-        group = qs.get("g", [""])[0]
-        editing = qs.get("edit", [""])[0]
-        self._send(_page(group, editing_key=editing))
+        groups = [key for key, _ in GROUPS]
+        group = ""
+        if qs.get("g", [""])[0].isdigit():
+            gi = int(qs["g"][0])
+            if 0 <= gi < len(groups):
+                group = groups[gi]
+        elif qs.get("g", [""])[0] in groups:
+            group = qs["g"][0]
+        editing = ""
+        if qs.get("edit", [""])[0].isdigit():
+            ei = int(qs["edit"][0])
+            edits = sorted(
+                {a.split(None, 1)[1] for a in CMD_MAP}
+                | {
+                    m.group(1)
+                    for m in re.finditer(r"menu_edit_key ([A-Z][A-Z0-9_]*)",
+                                         MENU_FILE.read_text(encoding="utf-8"))
+                }
+            )
+            if 0 <= ei < len(edits):
+                editing = edits[ei]
+        elif qs.get("edit", [""])[0].isupper():
+            editing = qs["edit"][0]
+        body = _page(group, editing_key=editing)
+        raw = body.encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Set-Cookie", f"vpsentra_gui_token={TOKEN}; HttpOnly; SameSite=Strict; Path=/")
+        self.end_headers()
+        self.wfile.write(raw)
 
     def do_POST(self) -> None:
         if not _authorized(self):
