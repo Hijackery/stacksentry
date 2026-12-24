@@ -1109,3 +1109,11 @@ def test_legacy_install_migration_runs_under_strict_mode(tmp_path: Path) -> None
         ["bash", "-c", script], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_env_paths_normalized_on_every_install() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    block = text[text.index('ENV_FILE="$PREFIX/.env"') : text.index("env_get()")]
+    assert "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" in block
+    assert "s#/var/lib/stacksentry#$STATE_DIR#g" in block
+    assert "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" in block
