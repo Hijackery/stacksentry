@@ -74,6 +74,7 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(76, 194, 2
   color: var(--muted);
   padding: 0 12px;
 }
+#send-code { margin-top: 10px; }
 .error { min-height: 20px; margin: 12px 0 0; color: var(--danger); font-size: 13px; }
 .hint { margin: 16px 0 0; color: var(--muted); font-size: 12px; }
 .setup {
