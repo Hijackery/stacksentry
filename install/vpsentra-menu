@@ -865,6 +865,25 @@ cmd_totp() {
     local uri="otpauth://totp/VPSentra:admin?secret=${secret}&issuer=VPSentra"
     printf 'otpauth: %s\n' "$uri"
     show_totp_qr "$uri"
+    # Терминал хранит копию TOTP-секрета. Если её забыли обновить после
+    # включения 2FA, вход в терминал отклоняет верные коды — синхронизируем.
+    local term_secrets=/etc/vpsentra/terminal-secrets.env term_totp=""
+    if [ -f "$term_secrets" ]; then
+        term_totp="$(sed -n 's/^TERMINAL_TOTP_SECRET=//p' "$term_secrets" | head -1)"
+        term_totp="${term_totp:-$(sed -n 's/^TOTP_SECRET=//p' "$term_secrets" | head -1)}"
+        if [ -n "$term_totp" ] && [ "$term_totp" != "$secret" ]; then
+            sed -i "s/^TERMINAL_TOTP_SECRET=.*/TERMINAL_TOTP_SECRET=$secret/" "$term_secrets"
+            if ! grep -q '^TERMINAL_TOTP_SECRET=' "$term_secrets"; then
+                printf 'TERMINAL_TOTP_SECRET=%s\n' "$secret" >> "$term_secrets"
+            fi
+            chown root:root "$term_secrets" 2>/dev/null || true
+            chmod 600 "$term_secrets" 2>/dev/null || true
+            if command -v systemctl >/dev/null 2>&1; then
+                systemctl try-restart vpsentra-terminal >/dev/null 2>&1 || true
+            fi
+            ok "Секрет TOTP терминала синхронизирован с 2FA"
+        fi
+    fi
     info "Код 6 цифр меняется каждые 30 секунд."
     info "Терминал использует отдельный вход: одноразовый код приходит в Telegram."
 }

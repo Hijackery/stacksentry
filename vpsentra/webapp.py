@@ -658,6 +658,7 @@ def _freshness_payload(
     jobs: list[dict[str, Any]],
     check_interval: int,
     error: str = "",
+    bot_error: bool = False,
 ) -> dict[str, Any]:
     """Свежесть данных, статус фоновых задач и причина устаревания."""
     now = time.time()
@@ -667,7 +668,11 @@ def _freshness_payload(
     )
     bot_last = float(periodic.get("last_run") or 0.0) if periodic else 0.0
     stale_after = max(60.0, float(check_interval) * 2)
-    bot_online = bool(bot_last) and now - bot_last <= stale_after
+    # None означает «нет данных»: база бота недоступна или бот ещё не запускал
+    # проверку. Нельзя показывать «бот не отвечает» без достоверного факта.
+    bot_online: bool | None = None
+    if periodic is not None:
+        bot_online = bool(bot_last) and now - bot_last <= stale_after
     reasons: list[str] = []
     if source != "live":
         reasons.append(error or "живой снимок недоступен")
@@ -692,6 +697,7 @@ def _freshness_payload(
         "reasons": reasons,
         "stale_after": stale_after,
         "bot_online": bot_online,
+        "bot_state_error": bool(bot_error),
         "bot_last_run": bot_last or None,
         "jobs": safe_jobs,
     }
@@ -1687,17 +1693,18 @@ def create_app(
                 snapshot_cache["at"] = time.monotonic()
         return snapshot_cache["value"], snapshot_cache["at"]
 
-    def read_bot_state() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    def read_bot_state() -> tuple[list[dict[str, Any]], dict[str, Any] | None, bool]:
         try:
             jobs = analytics.job_statuses()
             checkpoint = analytics.load_snapshot_checkpoint()
-        except (sqlite3.Error, OSError, TypeError, ValueError):
-            return [], None
-        return jobs, checkpoint
+        except (sqlite3.Error, OSError, TypeError, ValueError) as exc:
+            logger.warning("Не удалось прочитать базу бота для Mini App: %s", exc)
+            return [], None, True
+        return jobs, checkpoint, False
 
     @app.get("/api/status")
     async def status(user_id: int = Depends(current_user)) -> dict[str, Any]:
-        jobs, checkpoint = await asyncio.to_thread(read_bot_state)
+        jobs, checkpoint, bot_error = await asyncio.to_thread(read_bot_state)
         try:
             snapshot, at = await get_snapshot()
         except Exception as exc:  # noqa: BLE001 — переходим на снимок бота
@@ -1720,12 +1727,17 @@ def create_app(
                 jobs,
                 config.settings.check_interval,
                 error=reason,
+                bot_error=bot_error,
             )
             return payload
         payload = _snapshot_json(snapshot, at)
         recorded = time.time() - (time.monotonic() - at)
         payload["freshness"] = _freshness_payload(
-            "live", recorded, jobs, config.settings.check_interval
+            "live",
+            recorded,
+            jobs,
+            config.settings.check_interval,
+            bot_error=bot_error,
         )
         return payload
 
@@ -2085,9 +2097,13 @@ def create_app(
         if not history_limiter.allow(f"{client}:{user_id}"):
             raise HTTPException(status_code=429, detail="слишком много запросов")
         hours = max(1, min(hours, 720))
-        rows = await asyncio.to_thread(
-            analytics.get_series, time.time() - hours * 3600, hours
-        )
+        try:
+            rows = await asyncio.to_thread(
+                analytics.get_series, time.time() - hours * 3600, hours
+            )
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("История Mini App недоступна: %s", exc)
+            raise HTTPException(status_code=503, detail="история недоступна") from exc
         return [dict(row) for row in rows]
 
     @app.get("/api/traffic")

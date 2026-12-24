@@ -747,6 +747,8 @@ migrate_legacy_stacksentry() {
         || cp -a "$old_prefix/.env" "$PREFIX/.env" 2>/dev/null || true
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db" 2>/dev/null || true
+    # Журналы SQLite от старой базы: без них перенесённая база может не открыться.
+    cp -a "$old_state"/state.db-* "$STATE_DIR/" 2>/dev/null || true
     if [ ! -f "$WEBAPP_HOME/state.db" ] && [ -f /var/lib/stacksentry-webapp/state.db ]; then
         mkdir -p "$WEBAPP_HOME" 2>/dev/null || true
         cp -a /var/lib/stacksentry-webapp/state.db "$WEBAPP_HOME/state.db" 2>/dev/null || true
@@ -772,35 +774,27 @@ migrate_legacy_stacksentry() {
         cp -a /etc/stacksentry /etc/vpsentra 2>/dev/null || true
     fi
     rm -f "/etc/systemd/system/${old_service}.service" \
-          /etc/systemd/system/stacksentry-terminal.service \
-          /etc/systemd/system/stacksentry-self-update.service \
-          /etc/systemd/system/stacksentry-apt-*.service \
-          /etc/systemd/system/stacksentry-release-upgrade.service \
-          /etc/systemd/system/stacksentry-webapp.service \
+          /etc/systemd/system/stacksentry-*.service \
+          /etc/systemd/system/stacksentry-*.timer \
           "/etc/sudoers.d/${old_service}" \
           "/etc/sudoers.d/${old_service}.invalid" \
-          /etc/sudoers.d/stacksentry-terminal \
+          /etc/sudoers.d/stacksentry-* \
           /etc/stacksentry.conf \
-          /etc/init.d/stacksentry-bot \
-          /usr/local/bin/stacksentry-menu \
-          /usr/local/bin/stacksentry-ctl \
-          /usr/local/bin/stacksentry-doctor \
-          /usr/local/bin/stacksentry-agent \
-          /usr/local/bin/stacksentry-terminal \
-          /usr/local/bin/stacksentry-gui 2>/dev/null || true
+          /etc/init.d/stacksentry-* \
+          /usr/local/bin/stacksentry-* 2>/dev/null || true
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
-    rm -rf "$old_prefix" "$old_state" /etc/stacksentry \
-           /var/lib/stacksentry-term /var/lib/stacksentry-shell \
-           /var/lib/stacksentry-webapp 2>/dev/null || true
+    rm -rf "$old_prefix" "$old_state" /etc/stacksentry /var/lib/stacksentry-* \
+           /var/lib/stacksentry-root 2>/dev/null || true
     for _old_user in stacksentry stacksentry-term stacksentry-shell stacksentry-webapp; do
         id "$_old_user" >/dev/null 2>&1 && userdel "$_old_user" >/dev/null 2>&1 || true
     done
     [ "$found" -eq 1 ] && ok "Старая установка stacksentry удалена, токены и state.db сохранены."
 }
 
-migrate_legacy_stacksentry
+# migrate_legacy_stacksentry вызывается после создания пользователя и группы:
+# иначе chown перенесённой базы не сработает, и бот с Mini App её не прочтут.
 
 # --- менеджер служб: systemd, OpenRC или SysV ---
 # Бот работает и там, где systemd нет: Alpine/Gentoo (OpenRC) и старые SysVinit.
@@ -1146,6 +1140,9 @@ fi
 # Группа может не совпадать с именем пользователя (существующий пользователь
 # с другой основной группой): права на .env и unit Group= берём из неё.
 SERVICE_GROUP="$(id -gn "$SERVICE_USER" 2>/dev/null || printf '%s' "$SERVICE_USER")"
+
+# Миграция StackSentry идёт после создания пользователя: chown должен работать.
+migrate_legacy_stacksentry
 
 # ------------------------------------------------- миграция старой установки
 
@@ -1994,6 +1991,12 @@ fi
 # Каталог состояния создаёт и пересоздаёт systemd (StateDirectory=), но на
 # этапе установки он нужен уже сейчас — самопроверка пишет в базу.
 install -d -m 0750 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR"
+# База могла остаться от старой установки с чужим владельцем: возвращаем
+# владельца сервису, иначе бот и Mini App получат «database is locked/недоступна».
+if [ -f "$STATE_DIR/state.db" ]; then
+    chown "$SERVICE_USER":"${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR/state.db" 2>/dev/null || true
+    chmod 640 "$STATE_DIR/state.db" 2>/dev/null || true
+fi
 # Общая очередь запросов на обновление из Mini App: бот и webapp в одной группе.
 install -d -m 0770 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" \
     "$STATE_DIR/update"
@@ -3148,6 +3151,11 @@ EOF
     # .env принадлежит root:SERVICE_GROUP (0640). Webapp читает его только как
     # член этой группы, но не получает прав на sudo-обёртку или ключи терминала.
     usermod -aG "${SERVICE_GROUP:-$SERVICE_USER}" "$WEBAPP_USER" 2>/dev/null || true
+    # Mini App читает базу бота только на чтение: файл должен быть доступен группе.
+    if [ -f "$STATE_DIR/state.db" ]; then
+        chgrp "${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR/state.db" 2>/dev/null || true
+        chmod 640 "$STATE_DIR/state.db" 2>/dev/null || true
+    fi
     # Только чтение журналов служб для drill-down в Mini App.
     if getent group systemd-journal >/dev/null 2>&1; then
         usermod -aG systemd-journal "$WEBAPP_USER" 2>/dev/null || true
@@ -3294,6 +3302,16 @@ elif [ "$_2fa_required_check" = "0" ]; then
     check_ok "2FA отключена — TOTP не требуется"
 else
     check_fail "2FA не настроена — выберите: sudo bash ${PREFIX}/install.sh --2fa (или --no-2fa)"
+fi
+_term_secrets_file="/etc/vpsentra/terminal-secrets.env"
+if [ -f "$_term_secrets_file" ] && [ -n "$_2fa_secret_check" ]; then
+    _term_totp_check="$(sed -n 's/^TERMINAL_TOTP_SECRET=//p' "$_term_secrets_file" 2>/dev/null | head -1)"
+    _term_totp_check="${_term_totp_check:-$(sed -n 's/^TOTP_SECRET=//p' "$_term_secrets_file" 2>/dev/null | head -1)}"
+    if [ "$_term_totp_check" = "$_2fa_secret_check" ]; then
+        check_ok "Терминал использует тот же TOTP-секрет, что и 2FA"
+    else
+        check_fail "TOTP терминала не совпадает с 2FA — выполните: sudo vpsentra-menu totp"
+    fi
 fi
 
 TG_TOKEN_VALUE="$(env_get TELEGRAM_BOT_TOKEN)"

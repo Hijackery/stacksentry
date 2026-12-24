@@ -1894,7 +1894,30 @@ def test_webapp_starts_without_bot_database(
     assert login.status_code == 200, login.text
     status = client.get("/api/status")
     assert status.status_code == 200, status.text
-    assert "freshness" in status.json()
+    freshness = status.json()["freshness"]
+    assert freshness["bot_online"] is None
+    assert freshness["bot_state_error"] is True
+    assert client.get("/api/alerts").status_code == 503
+    history = client.get("/api/history")
+    assert history.status_code == 503
+    assert history.json()["detail"] == "история недоступна"
+
+
+def test_auth_screen_uses_brand_logo_not_legacy_initials() -> None:
+    script = (
+        Path(__file__).resolve().parents[1] / "vpsentra" / "webapp_static" / "app.js"
+    ).read_text(encoding="utf-8")
+    assert '<div class="auth-mark" aria-hidden="true">SS</div>' not in script
+    assert (
+        '<div class="auth-mark" aria-hidden="true"><img src="/logo.svg" alt=""></div>'
+        in script
+    )
+    css = (
+        Path(__file__).resolve().parents[1] / "vpsentra" / "webapp_static" / "style.css"
+    ).read_text(encoding="utf-8")
+    assert ".auth-mark img" in css
+    assert 't("база бота недоступна", "bot database unavailable")' in script
+    assert 't("нет данных", "no data")' in script
 
 
 def test_metrics_non_ascii_token_returns_401(

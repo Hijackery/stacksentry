@@ -721,9 +721,13 @@
         ${chip}
       </div>`;
     }).join("");
-    const botChip = f.bot_online
+    const botChip = f.bot_online === true
       ? `<span class="chip ok">${t("бот онлайн", "bot online")}</span>`
-      : `<span class="chip bad">${t("бот не отвечает", "bot offline")}</span>`;
+      : f.bot_state_error
+        ? `<span class="chip bad">${t("база бота недоступна", "bot database unavailable")}</span>`
+        : f.bot_online === false
+          ? `<span class="chip bad">${t("бот не отвечает", "bot offline")}</span>`
+          : `<span class="chip">${t("нет данных", "no data")}</span>`;
     const reasons = (f.reasons || []).map((reason) => `<li>${esc(reason)}</li>`).join("");
     return `<section class="card" id="freshness-card">
       <div class="card-head"><h2>${t("Свежесть данных", "Data freshness")}</h2><span class="chip ${stale ? "warn" : "ok"}">${stale ? t("устарело", "stale") : t("актуально", "fresh")}</span></div>
@@ -3269,7 +3273,7 @@
         ? '<p class="hint">Не удалось подтвердить подпись Telegram. Откройте Mini App заново из бота.</p>'
         : '<p class="hint">Откройте это приложение кнопкой в Telegram — вход по подписи Telegram, без паролей.</p>';
     view.innerHTML = `<div class="card auth">
-      <div class="auth-mark" aria-hidden="true">SS</div>
+      <div class="auth-mark" aria-hidden="true"><img src="/logo.svg" alt=""></div>
       <h2>${showTotp ? "Подтвердите вход" : "Нужен вход"}</h2>
       <p class="hint">${esc(message || "Доступ только для администратора.")}</p>
       ${showTotp ? `<form id="totp-form" class="auth-form">
