@@ -631,7 +631,7 @@ def test_terminal_has_virtual_keyboard() -> None:
     assert ".key-mod.active" in css
     # Кнопка подписана, а не только значок; на сенсорных панель открыта сразу.
     assert "Клавиши</button>" in html
-    assert "keysMore.addEventListener(\"click\"" in js
+    assert 'keysMore.addEventListener("click"' in js
     assert 'keysToggle.addEventListener("pointerdown"' in js
     assert 'matchMedia("(pointer: coarse)")' in js
     assert "setKeysOpen(true)" in js
