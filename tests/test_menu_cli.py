@@ -366,3 +366,20 @@ def test_interactive_menu_navigates_with_arrow_keys() -> None:
     assert "↑/↓" in output
     assert "❯" in output
     assert "Telegram и уведомления" in output
+
+
+def test_gui_shell_exists_and_installed() -> None:
+    from vpsentra.settings import BASE_DIR
+
+    gui = BASE_DIR / "install" / "vpsentra-gui"
+    assert gui.is_file()
+    assert gui.stat().st_mode & 0o111
+    text = gui.read_text(encoding="utf-8")
+    assert "vpsentra-menu" in text
+    assert "127.0.0.1" in text
+    install_sh = (BASE_DIR / "install.sh").read_text(encoding="utf-8")
+    assert "/usr/local/bin/vpsentra-gui" in install_sh
+    menu = (BASE_DIR / "install" / "vpsentra-menu").read_text(encoding="utf-8")
+    assert "7|Графическая панель (веб)" in menu
+    assert "cmd_gui" in menu
+    assert "ESC|" in menu
