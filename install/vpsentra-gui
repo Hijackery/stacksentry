@@ -78,6 +78,7 @@ def _env_values() -> dict[str, str]:
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip()
     except OSError:
+        # Файл .env может отсутствовать до первого запуска мастера.
         pass
     return values
 
@@ -211,9 +212,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _redirect(self, url: str) -> None:
+    def _redirect(self, group: str, *, edit: str = "") -> None:
+        # В Location попадают только фиксированные токен и whitelist разделов.
+        safe_group = group if group in dict(GROUPS) else ""
+        target = f"/?token={TOKEN}&g={safe_group}"
+        if edit and re.fullmatch(r"[A-Z0-9_]+", edit):
+            target += f"&edit={edit}"
         self.send_response(HTTPStatus.SEE_OTHER)
-        self.send_header("Location", url)
+        self.send_header("Location", target)
         self.end_headers()
 
     def do_GET(self) -> None:
@@ -232,13 +238,11 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         form = parse_qs(self.rfile.read(min(length, 65536)).decode("utf-8", "replace"))
         group = form.get("g", [""])[0]
-        token_q = f"?token={TOKEN}&g={group}"
-
         if urlparse(self.path).path == "/set":
             key = form.get("key", [""])[0]
             value = form.get("value", [""])[0]
             if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
-                self._redirect("/" + token_q)
+                self._redirect(group)
                 return
             rc, out = _run("set", key, value)
             result = f"<div class='output'><h3>{'Готово' if rc == 0 else 'Ошибка'}</h3><pre>{html.escape(out)}</pre></div>"
@@ -248,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
         action = form.get("action", [""])[0]
         argv = CMD_MAP.get(action)
         if argv is None and action.startswith("menu_edit_key "):
-            self._redirect(f"/{token_q}&edit={action.split(None, 1)[1]}")
+            self._redirect(group, edit=action.split(None, 1)[1])
             return
         if argv is None:
             self._send(_page(group, "<div class='output'>Неизвестное действие</div>"))
