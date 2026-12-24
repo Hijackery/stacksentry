@@ -65,7 +65,7 @@ from .masking import (
 from .monitor import Monitor
 from .nodes import collect_node_rows, local_node_row
 from .settings import ConfigError, Settings, load_settings
-from .storage import Storage
+from .storage import LazyReadOnlyStorage, Storage
 from .terminal.admin import sign_admin_request
 from .terminal.auth import RateLimiter, validate_init_data
 from .totp import ReplayGuard, normalize_totp, verify_totp
@@ -754,7 +754,7 @@ def create_app(
     *,
     monitor: Monitor | None = None,
     storage: Storage | None = None,
-    analytics: Storage | None = None,
+    analytics: Storage | LazyReadOnlyStorage | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     monitor = monitor or Monitor(config.settings)
@@ -764,7 +764,7 @@ def create_app(
             config.bot_state_path
             and config.bot_state_path != config.settings.state_path
         ):
-            analytics = Storage(config.bot_state_path, read_only=True)
+            analytics = LazyReadOnlyStorage(config.bot_state_path)
         else:
             analytics = storage
     snapshot_cache: dict[str, Any] = {"value": None, "at": 0.0}
@@ -1862,11 +1862,18 @@ def create_app(
         if not agent_ip_limiter.allow(client, now=moment):
             raise HTTPException(status_code=429, detail="слишком много запросов")
         length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > AGENT_MAX_BODY:
+        if length and (not length.isdigit() or int(length) > AGENT_MAX_BODY):
             raise HTTPException(status_code=413, detail="слишком большой запрос")
-        body = await request.body()
-        if len(body) > AGENT_MAX_BODY:
-            raise HTTPException(status_code=413, detail="слишком большой запрос")
+        # Читаем потоково: запрос без Content-Length (chunked) не должен
+        # сначала занять всю память, а только потом проверяться по лимиту.
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > AGENT_MAX_BODY:
+                raise HTTPException(status_code=413, detail="слишком большой запрос")
+            chunks.append(chunk)
+        body = b"".join(chunks)
         header = request.headers.get("authorization", "")
         supplied = header[7:].strip() if header.lower().startswith("bearer ") else ""
         try:
@@ -2173,7 +2180,7 @@ def create_app(
         since = now - hours * 3600
 
         def gather() -> dict[str, Any]:
-            stores: list[tuple[Storage, str]] = (
+            stores: list[tuple[Storage | LazyReadOnlyStorage, str]] = (
                 [(analytics, "bot")]
                 if analytics is storage
                 else [(analytics, "bot"), (storage, "webapp")]
@@ -2464,7 +2471,7 @@ def create_app(
         action = (action or "").strip()[:80]
         mode = "" if only == "all" else only
 
-        def fetch(store: Storage) -> list[sqlite3.Row]:
+        def fetch(store: Storage | LazyReadOnlyStorage) -> list[sqlite3.Row]:
             return store.recent_audit(
                 limit + offset,
                 only=mode,

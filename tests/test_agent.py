@@ -226,6 +226,15 @@ def test_agent_endpoint_disabled_without_token_and_with_wrong_token(
         assert TOKEN_A not in str(row["params"])
 
 
+def test_agent_endpoint_rejects_chunked_oversized_body_without_content_length(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    client = _client(make_settings, storage)
+    chunks = (b"x" * 65536 for _ in range(6))
+    response = client.post("/api/agent/snapshot", content=chunks)
+    assert response.status_code == 413
+
+
 def test_agent_endpoint_accepts_and_cleans_snapshot(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:

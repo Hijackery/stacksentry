@@ -167,6 +167,33 @@ class StorageError(RuntimeError):
     """База повреждена или недоступна: бот не должен стартовать вслепую."""
 
 
+class LazyReadOnlyStorage:
+    """Read-only база, которая открывается при первом обращении.
+
+    Mini App должна запускаться, даже если бот ещё не создал state.db:
+    иначе uvicorn падает, а Caddy отдаёт 502. Если базы нет или она
+    недоступна, методы получают sqlite3.OperationalError, и штатные
+    обработчики API возвращают 503 или пустые данные.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._store: Storage | None = None
+
+    def _open(self) -> Storage:
+        with self._lock:
+            if self._store is None:
+                try:
+                    self._store = Storage(self.path, read_only=True)
+                except StorageError as exc:
+                    raise sqlite3.OperationalError(str(exc)) from exc
+            return self._store
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._open(), name)
+
+
 class Storage:
     """Потокобезопасная обёртка над SQLite.
 
