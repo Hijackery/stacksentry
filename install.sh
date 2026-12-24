@@ -746,6 +746,8 @@ migrate_legacy_stacksentry() {
         sed -i \
             -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
             -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
+            -e "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" \
+            -e "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" \
             -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
             -e "s#/opt/stacksentry#$PREFIX#g" \
             "$PREFIX/.env" 2>/dev/null || true
@@ -1235,6 +1237,8 @@ if [ -f "$ENV_FILE" ]; then
     sed -i \
         -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
         -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
+        -e "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" \
+        -e "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" \
         -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
         -e "s#/opt/stacksentry#$PREFIX#g" \
         "$ENV_FILE" 2>/dev/null || true
@@ -3174,6 +3178,7 @@ EOF
             ok "Mini App запущен на 127.0.0.1:8787"
         else
             warn "Mini App не активен: journalctl -u vpsentra-webapp -n 30"
+            journalctl -u vpsentra-webapp -n 15 --no-pager 2>/dev/null || true
         fi
     else
         info "Mini App установлен, запуск пропущен (--no-start)"
