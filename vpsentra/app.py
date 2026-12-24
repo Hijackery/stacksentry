@@ -270,6 +270,12 @@ class MonitorBot(CommandMixin, JobsMixin):
                 first=timedelta(seconds=45),
                 name="web-update-status",
             )
+            job_queue.run_repeating(
+                self._tracked_job("web-restore-requests", self.job_restore_requests),
+                interval=timedelta(seconds=3),
+                first=timedelta(seconds=20),
+                name="web-restore-requests",
+            )
         if self.settings.report_enabled:
             job_queue.run_repeating(
                 self.job_scheduled_report,

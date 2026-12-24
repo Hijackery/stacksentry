@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -64,6 +64,12 @@ from .masking import (
 )
 from .monitor import Monitor
 from .nodes import collect_node_rows, local_node_row
+from .restore_spool import (
+    read_restore_request,
+    read_restore_status,
+    write_restore_request,
+    write_restore_status,
+)
 from .settings import ConfigError, Settings, load_settings
 from .storage import LazyReadOnlyStorage, Storage
 from .terminal.admin import sign_admin_request
@@ -1218,7 +1224,7 @@ def create_app(
         if delivery == "s3" and not s3_configured(config.settings):
             raise HTTPException(status_code=400, detail="S3-хранилище не настроено")
         try:
-            dump = await asyncio.to_thread(storage.snapshot_sql)
+            dump = await asyncio.to_thread(analytics.snapshot_sql)
             payload = make_payload(dump, config.settings)
             content = await asyncio.to_thread(encrypt_payload, payload, body.passphrase)
         except BackupError as exc:
@@ -1297,20 +1303,68 @@ def create_app(
                 }
             else:
                 rows = await asyncio.to_thread(collect_restore_rows, source)
-                applied = await asyncio.to_thread(
-                    storage.apply_backup_rows, rows, RESTORE_TABLES
-                )
-                result = {
-                    "dry_run": False,
-                    "applied": applied,
-                    "config_diff": differences,
-                    "created_at": created_at,
-                    "app": app_version,
-                }
+                if analytics is storage:
+                    applied = await asyncio.to_thread(
+                        storage.apply_backup_rows, rows, RESTORE_TABLES
+                    )
+                    result = {
+                        "dry_run": False,
+                        "applied": applied,
+                        "config_diff": differences,
+                        "created_at": created_at,
+                        "app": app_version,
+                    }
+                else:
+                    # База бота отдельная: Mini App только читает её, поэтому
+                    # восстановление применяет бот через очередь в spool.
+                    request_id = secrets.token_urlsafe(12)
+                    spool = config.settings.update_spool_dir
+                    queued_payload = {
+                        "id": request_id,
+                        "user_id": user_id,
+                        "created_at": time.time(),
+                        "app": app_version,
+                        "rows": rows,
+                    }
+                    try:
+                        await asyncio.to_thread(
+                            write_restore_request, spool, request_id, queued_payload
+                        )
+                        await asyncio.to_thread(
+                            write_restore_status,
+                            spool,
+                            request_id,
+                            state="queued",
+                            progress=5,
+                            stage="Запрос создан",
+                            detail="Бот применит состояние к своей базе.",
+                            user_id=user_id,
+                        )
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="не удалось поставить восстановление в очередь",
+                        ) from exc
+                    result = {
+                        "dry_run": False,
+                        "queued": True,
+                        "id": request_id,
+                        "state": "queued",
+                        "counts": counts,
+                        "config_diff": differences,
+                        "created_at": created_at,
+                        "app": app_version,
+                    }
+        except HTTPException:
+            raise
         except (BackupError, sqlite3.Error, KeyError) as exc:
             raise HTTPException(status_code=400, detail="бэкап неприменим") from exc
         finally:
             await asyncio.to_thread(source.close)
+        counted = result.get("applied")
+        if not isinstance(counted, dict):
+            counted = result.get("counts")
+        table_count = len(counted) if isinstance(counted, dict) else 0
         record_audit(
             "backup_import",
             telegram_id=user_id,
@@ -1319,10 +1373,59 @@ def create_app(
             params={
                 "app": "mini-app",
                 "dry_run": body.dry_run,
-                "tables": len(result["counts"] if body.dry_run else result["applied"]),
+                "queued": bool(result.get("queued")),
+                "tables": table_count,
             },
         )
         return result
+
+    @app.get("/api/backup/import/status")
+    async def backup_import_status(
+        request: Request,
+        request_id: str = Query(default="", alias="id"),
+        user_id: int = Depends(current_user),
+    ) -> dict[str, Any]:
+        """Статус восстановления, которое применяет бот."""
+        backup_guard(request, user_id)
+        request_id = request_id.strip()
+        if not valid_id(request_id):
+            raise HTTPException(status_code=400, detail="некорректный запрос")
+        spool = config.settings.update_spool_dir
+
+        def gather() -> dict[str, Any] | None:
+            status = read_restore_status(spool, request_id)
+            if status is not None:
+                owner = status.get("user_id")
+                if owner is not None and owner != user_id and owner != 0:
+                    return None
+                return status
+            pending = read_restore_request(spool, request_id)
+            if pending is not None:
+                if pending.get("user_id") != user_id:
+                    return None
+                return {
+                    "id": request_id,
+                    "state": "queued",
+                    "progress": 5,
+                    "stage": "Ожидает бота",
+                    "detail": "Бот применит состояние к своей базе.",
+                }
+            return None
+
+        status = await asyncio.to_thread(gather)
+        if status is None:
+            return {
+                "id": request_id,
+                "state": "unknown",
+                "progress": 0,
+                "stage": "Статус не найден",
+                "detail": "Запрос устарел или уже завершён.",
+            }
+        payload = dict(status)
+        payload["id"] = request_id
+        if not isinstance(payload.get("applied"), dict):
+            payload["applied"] = {}
+        return payload
 
     def logout_current(request: Request, response: Response, user_id: int) -> None:
         revoke_current_session(request, user_id)

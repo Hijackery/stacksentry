@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from vpsentra import __version__
-from vpsentra.backup import decrypt_payload
+from vpsentra.backup import RESTORE_TABLES, decrypt_payload, load_dump
 from vpsentra.models import (
     InboundSummary,
     MonitorSnapshot,
@@ -27,8 +27,13 @@ from vpsentra.models import (
     Subscription,
     SystemMetrics,
 )
+from vpsentra.restore_spool import (
+    read_restore_request,
+    restore_request_path,
+    write_restore_status,
+)
 from vpsentra.settings import ConfigError, Settings, load_settings
-from vpsentra.storage import Storage
+from vpsentra.storage import LazyReadOnlyStorage, Storage
 from vpsentra.totp import totp_code
 from vpsentra.update_spool import (
     read_json,
@@ -1020,6 +1025,112 @@ def test_backup_export_and_restore_dry_run(
     assert all("passphrase-123" not in item for item in params)
 
 
+def test_backup_export_reads_bot_db_and_queues_restore(
+    make_settings: Callable[..., Settings], storage: Storage, tmp_path: Path
+) -> None:
+    """При раздельных базах экспорт читает базу бота, а импорт идёт через очередь."""
+    bot_path = tmp_path / "bot-state.db"
+    bot_storage = Storage(bot_path)
+    try:
+        bot_storage.set_alert_state("rule:bot", "critical", changed_at=111.0)
+        storage.set_alert_state("rule:web", "warning", changed_at=222.0)
+        settings = make_settings(
+            webapp_enabled=True,
+            webapp_secret=SECRET,
+            update_spool_dir=tmp_path / "update",
+        )
+        app = create_app(
+            _config(settings),
+            monitor=FakeMonitor(),  # type: ignore[arg-type]
+            storage=storage,
+            analytics=LazyReadOnlyStorage(bot_path),
+        )
+        client = TestClient(app)
+        assert (
+            client.post(
+                "/api/session",
+                json={"initData": _init_data(settings.telegram_token, nonce="bot-db")},
+            ).status_code
+            == 200
+        )
+
+        exported = client.post(
+            "/api/backup/export",
+            json={"passphrase": "passphrase-123", "delivery": "download"},
+        )
+        assert exported.status_code == 200, exported.text
+        content = exported.json()["content"]
+        payload = decrypt_payload(content, "passphrase-123")
+        conn = load_dump(payload)
+        try:
+            keys = [row[0] for row in conn.execute("SELECT key FROM alert_state")]
+        finally:
+            conn.close()
+        assert keys == ["rule:bot"]
+
+        bot_storage.set_alert_state("rule:bot", "warning", changed_at=333.0)
+        dry = client.post(
+            "/api/backup/import",
+            json={"passphrase": "passphrase-123", "data": content},
+        )
+        assert dry.status_code == 200, dry.text
+        assert dry.json()["counts"]["alert_state"] == 1
+
+        restored = client.post(
+            "/api/backup/import",
+            json={
+                "passphrase": "passphrase-123",
+                "data": content,
+                "dry_run": False,
+                "confirm": True,
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        body = restored.json()
+        assert body["queued"] is True
+        request_id = body["id"]
+        assert request_id
+        # Mini App не пишет в базу бота: состояние меняет только бот.
+        assert bot_storage.list_alert_states()[0]["state"] == "warning"
+        assert storage.list_alert_states()[0]["key"] == "rule:web"
+
+        pending = client.get(f"/api/backup/import/status?id={request_id}")
+        assert pending.status_code == 200, pending.text
+        assert pending.json()["state"] == "queued"
+        request = read_restore_request(settings.update_spool_dir, request_id)
+        assert request is not None
+        assert request["user_id"] == ADMIN_ID
+        assert restore_request_path(settings.update_spool_dir, request_id).exists()
+        rows = {
+            table: [tuple(row) for row in values]
+            for table, values in request["rows"].items()
+        }
+        applied = bot_storage.apply_backup_rows(rows, RESTORE_TABLES)
+        assert applied["alert_state"] == 1
+        write_restore_status(
+            settings.update_spool_dir,
+            request_id,
+            state="done",
+            progress=100,
+            stage="Состояние восстановлено",
+            applied=applied,
+            user_id=ADMIN_ID,
+        )
+        restore_request_path(settings.update_spool_dir, request_id).unlink()
+        done = client.get(f"/api/backup/import/status?id={request_id}")
+        assert done.status_code == 200, done.text
+        assert done.json()["state"] == "done"
+        assert done.json()["applied"]["alert_state"] == 1
+        assert bot_storage.list_alert_states()[0]["state"] == "critical"
+        assert storage.list_alert_states()[0]["key"] == "rule:web"
+        assert client.get("/api/backup/import/status?id=bad").status_code == 400
+        unknown = client.get("/api/backup/import/status?id=unknownREQUEST1")
+        assert unknown.status_code == 200
+        assert unknown.json()["state"] == "unknown"
+    finally:
+        bot_storage.close()
+
+
 def test_backup_api_rejects_bad_input_and_unauthenticated(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:
@@ -1784,6 +1895,9 @@ def test_mini_app_has_backup_ui() -> None:
     )
     assert '"/api/backup/export"' in js
     assert '"/api/backup/import"' in js
+    assert "/api/backup/import/status?id=" in js
+    assert "function pollBackupRestore(" in js
+    assert "payload.queued" in js
     assert "function backupResultHtml()" in js
     assert "async function exportBackup()" in js
     assert "async function doImportBackup(" in js
