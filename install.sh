@@ -1231,6 +1231,15 @@ if [ -d /etc ]; then
     chown root:root /etc/vpsentra.conf 2>/dev/null || true
 fi
 
+if [ -f "$ENV_FILE" ]; then
+    sed -i \
+        -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
+        -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
+        -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
+        -e "s#/opt/stacksentry#$PREFIX#g" \
+        "$ENV_FILE" 2>/dev/null || true
+fi
+
 env_get() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1; }
 
 set_env() {
