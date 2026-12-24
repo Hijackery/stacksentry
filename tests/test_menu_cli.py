@@ -383,3 +383,11 @@ def test_gui_shell_exists_and_installed() -> None:
     assert "7|Графическая панель (веб)" in menu
     assert "cmd_gui" in menu
     assert "ESC|" in menu
+
+
+def test_gui_default_prefix_matches_installer() -> None:
+    from vpsentra.settings import BASE_DIR
+
+    gui = (BASE_DIR / "install" / "vpsentra-gui").read_text(encoding="utf-8")
+    assert '"/opt/vpsentra"' in gui
+    assert "/opt/stacksentry" not in gui
