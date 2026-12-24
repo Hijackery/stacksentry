@@ -742,6 +742,16 @@ migrate_legacy_stacksentry() {
         || cp -a "$old_prefix/.env" "$PREFIX/.env" 2>/dev/null || true
     [ -f "$STATE_DIR/state.db" ] || [ ! -f "$old_state/state.db" ] \
         || cp -a "$old_state/state.db" "$STATE_DIR/state.db" 2>/dev/null || true
+    if [ -f "$PREFIX/.env" ]; then
+        sed -i \
+            -e "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" \
+            -e "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" \
+            -e "s#/var/lib/stacksentry#$STATE_DIR#g" \
+            -e "s#/opt/stacksentry#$PREFIX#g" \
+            "$PREFIX/.env" 2>/dev/null || true
+        chown root:"${SERVICE_GROUP:-$SERVICE_USER}" "$PREFIX/.env" 2>/dev/null || true
+        chmod 640 "$PREFIX/.env" 2>/dev/null || true
+    fi
 
     if [ -d /etc/stacksentry ] && [ ! -d /etc/vpsentra ]; then
         cp -a /etc/stacksentry /etc/vpsentra 2>/dev/null || true
