@@ -664,12 +664,15 @@ def test_terminal_pty_has_job_control() -> None:
     import asyncio
     import os
     import pty
+    import sys
 
-    from vpsentra.terminal.server import _attach_controlling_tty
+    from vpsentra.terminal.server import LAUNCHER_SCRIPT
 
     async def run() -> str:
         master, slave = pty.openpty()
         process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(LAUNCHER_SCRIPT),
             "/bin/bash",
             "--norc",
             "-i",
@@ -679,7 +682,6 @@ def test_terminal_pty_has_job_control() -> None:
             stdout=slave,
             stderr=slave,
             start_new_session=True,
-            preexec_fn=_attach_controlling_tty,
         )
         os.close(slave)
         data = b""
@@ -697,6 +699,60 @@ def test_terminal_pty_has_job_control() -> None:
         return data.decode(errors="replace")
 
     output = asyncio.run(run())
+    assert "flags=" in output
+    assert "m" in output.split("flags=", 1)[1].split()[0]
+    assert "no job control" not in output
+
+
+def test_terminal_pty_has_job_control_under_uvloop() -> None:
+    """Регрессия: под uvloop preexec_fn падал с OSError 25, сессия не открывалась."""
+    import asyncio
+    import os
+    import pty
+    import sys
+
+    from vpsentra.terminal.server import LAUNCHER_SCRIPT
+
+    try:
+        import uvloop
+    except ImportError:  # pragma: no cover — на Alpine uvloop нет
+        return
+
+    async def run() -> str:
+        master, slave = pty.openpty()
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(LAUNCHER_SCRIPT),
+            "/bin/bash",
+            "--norc",
+            "-i",
+            "-c",
+            "echo flags=$-",
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+        )
+        os.close(slave)
+        data = b""
+        try:
+            while b"flags=" not in data:
+                data += await asyncio.wait_for(
+                    asyncio.to_thread(os.read, master, 4096), 5
+                )
+        finally:
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+            await process.wait()
+            os.close(master)
+        return data.decode(errors="replace")
+
+    loop = uvloop.new_event_loop()
+    try:
+        output = loop.run_until_complete(run())
+    finally:
+        loop.close()
     assert "flags=" in output
     assert "m" in output.split("flags=", 1)[1].split()[0]
     assert "no job control" not in output

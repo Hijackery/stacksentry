@@ -19,6 +19,7 @@ import pty
 import signal
 import sqlite3
 import struct
+import sys
 import termios
 import time
 from contextlib import suppress
@@ -60,9 +61,13 @@ from .auth import (
     validate_init_data,
 )
 from .config import TerminalSettings
+from .launch import attach_controlling_tty
 
 logger = logging.getLogger("vpsentra.terminal")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+#: Запускается как отдельная программа: preexec_fn с ioctl(0, TIOCSCTTY)
+#: не работает под uvloop (fd 0 ещё не PTY) — OSError 25.
+LAUNCHER_SCRIPT = Path(__file__).resolve().with_name("launch.py")
 TICKET_COOKIE = "vpsentra_terminal"
 
 
@@ -193,13 +198,8 @@ def terminal_command(settings: TerminalSettings, *, root: bool) -> list[str]:
 
 
 def _attach_controlling_tty() -> None:
-    """Сделать slave-терминал управляющим для новой сессии.
-
-    Без TIOCSCTTY оболочка получает «cannot set terminal process group» и
-    «no job control in this shell»: тогда не работают Ctrl+C, задания и
-    интерактивные программы.
-    """
-    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    """Совместимость: старая точка входа для тестов."""
+    attach_controlling_tty(0)
 
 
 async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> None:
@@ -220,13 +220,14 @@ async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> N
         if value:
             env[name] = value
     process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(LAUNCHER_SCRIPT),
         *command,
         stdin=slave,
         stdout=slave,
         stderr=slave,
         env=env,
         start_new_session=True,
-        preexec_fn=_attach_controlling_tty,
     )
     os.close(slave)
     loop = asyncio.get_running_loop()
