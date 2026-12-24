@@ -148,6 +148,7 @@
     terminalTerminating: "",
     timer: null,
   };
+  let backupPollTimer = 0;
 
   state.updateRequest = readUpdateRequest();
 
@@ -1435,7 +1436,64 @@
       : `<p class="hint">${t("Отличий в конфигурации нет.", "No configuration differences.")}</p>`;
     const counts = result.counts || {};
     const summary = Object.keys(counts).map((key) => `${esc(key)}: ${esc(String(counts[key]))}`).join(" · ");
+    if (result.kind === "import" && result.queued) {
+      const note = result.note || t("Восстановление передано боту. Он применит состояние к своей базе в течение нескольких секунд.", "Restore sent to the bot. It will apply the state to its database within a few seconds.");
+      return `<p class="hint">${esc(note)}${summary ? ` · ${summary}` : ""}</p><div class="list">${rows}</div>`;
+    }
     return `<p class="hint">${result.restored ? esc(t("Состояние восстановлено.", "State restored.")) : esc(t("Проверка прошла: изменения не применены.", "Check passed: no changes applied."))}${summary ? ` · ${summary}` : ""}</p><div class="list">${rows}</div>`;
+  }
+
+  function stopBackupPoll() {
+    if (backupPollTimer) clearTimeout(backupPollTimer);
+    backupPollTimer = 0;
+  }
+
+  async function pollBackupRestore(id, attempt = 0) {
+    stopBackupPoll();
+    if (!id) return;
+    let status = null;
+    try {
+      status = await api(`/api/backup/import/status?id=${encodeURIComponent(id)}`);
+    } catch (_) {
+      status = null;
+    }
+    if (!state.backupResult || state.backupResult.id !== id) return;
+    if (status && status.state === "done") {
+      state.backupResult = {
+        ...state.backupResult,
+        queued: false,
+        restored: true,
+        state: "done",
+        note: "",
+        counts: status.applied || state.backupResult.counts,
+      };
+      renderBackupResult();
+      showToast(t("Состояние восстановлено", "State restored"));
+      await loadWebappSessions(true);
+      return;
+    }
+    if (status && (status.state === "failed" || status.state === "unknown")) {
+      state.backupResult = {
+        ...state.backupResult,
+        queued: false,
+        restored: false,
+        state: status.state,
+        error: status.detail || t("Не удалось восстановить бэкап", "Could not restore backup"),
+      };
+      renderBackupResult();
+      return;
+    }
+    if (status) {
+      state.backupResult = {
+        ...state.backupResult,
+        state: status.state || "queued",
+        note: status.detail || state.backupResult.note || "",
+      };
+      renderBackupResult();
+    }
+    if (attempt < 20) {
+      backupPollTimer = setTimeout(() => { pollBackupRestore(id, attempt + 1); }, 1500);
+    }
   }
 
   function renderBackupResult() {
@@ -1457,6 +1515,7 @@
   async function exportBackup() {
     const request = backupRequest();
     if (!request || state.backupBusy) return;
+    stopBackupPoll();
     const selector = $("backup-delivery");
     request.delivery = (selector && selector.value) || "download";
     state.backupBusy = "export";
@@ -1517,6 +1576,7 @@
   async function doImportBackup(dryRun) {
     const request = backupRequest();
     if (!request || !state.backupFile || state.backupBusy) return;
+    stopBackupPoll();
     state.backupBusy = dryRun ? "dry" : "import";
     renderBackupResult();
     try {
@@ -1530,16 +1590,30 @@
           confirm: !dryRun,
         }),
       });
-      state.backupResult = {
-        kind: "import",
-        restored: !dryRun,
-        counts: dryRun ? payload.counts : payload.applied,
-        entries: payload.config_diff || [],
-      };
-      showToast(dryRun
-        ? t("Бэкап проверен", "Backup verified")
-        : t("Состояние восстановлено", "State restored"));
-      if (!dryRun) await loadWebappSessions(true);
+      if (!dryRun && payload.queued) {
+        state.backupResult = {
+          kind: "import",
+          restored: false,
+          queued: true,
+          id: payload.id || "",
+          state: payload.state || "queued",
+          counts: payload.counts || {},
+          entries: payload.config_diff || [],
+        };
+        showToast(t("Восстановление передано боту", "Restore sent to the bot"));
+        pollBackupRestore(payload.id || "");
+      } else {
+        state.backupResult = {
+          kind: "import",
+          restored: !dryRun,
+          counts: dryRun ? payload.counts : payload.applied,
+          entries: payload.config_diff || [],
+        };
+        showToast(dryRun
+          ? t("Бэкап проверен", "Backup verified")
+          : t("Состояние восстановлено", "State restored"));
+        if (!dryRun) await loadWebappSessions(true);
+      }
     } catch (error) {
       state.backupResult = { error: error.message || t("Не удалось восстановить бэкап", "Could not restore backup") };
     } finally {

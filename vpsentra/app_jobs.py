@@ -46,6 +46,7 @@ from .app_utils import (
     _send_with_retry,
     _split_alerts,
 )
+from .backup import RESTORE_TABLES
 from .masking import mask_telegram_id
 from .models import MonitorSnapshot, Severity
 from .nodes import (
@@ -54,6 +55,11 @@ from .nodes import (
     node_findings,
 )
 from .report import render_report_text, report_document, report_payload, report_slot
+from .restore_spool import (
+    list_restore_requests,
+    prune_restore_statuses,
+    write_restore_status,
+)
 from .update_spool import (
     list_requests,
     prune_statuses,
@@ -66,6 +72,32 @@ from .update_spool import (
 from .updates import check_for_update, read_install_info
 
 logger = logging.getLogger(__name__)
+
+
+def restore_rows_from_payload(
+    payload: dict[str, Any],
+) -> dict[str, list[tuple[Any, ...]]]:
+    """Проверяет строки восстановления перед записью в базу бота."""
+    raw = payload.get("rows")
+    if not isinstance(raw, dict):
+        raise ValueError("нет строк восстановления")
+    if set(raw) - set(RESTORE_TABLES):
+        raise ValueError("неизвестная таблица восстановления")
+    rows: dict[str, list[tuple[Any, ...]]] = {}
+    for table, columns in RESTORE_TABLES.items():
+        items = raw.get(table, [])
+        if not isinstance(items, list):
+            raise ValueError("некорректные строки таблицы")
+        parsed: list[tuple[Any, ...]] = []
+        for item in items:
+            if not isinstance(item, list) or len(item) != len(columns):
+                raise ValueError("некорректная строка таблицы")
+            if any(isinstance(value, (dict, list)) for value in item):
+                raise ValueError("некорректное значение в строке")
+            parsed.append(tuple(item))
+        rows[table] = parsed
+    return rows
+
 
 #: Повтор недоставленных алертов: 30 с, 60, 120… но не реже раза в час.
 ALERT_RETRY_BASE = 30
@@ -582,6 +614,63 @@ class JobsMixin(BotBase):
             )
             await asyncio.to_thread(remove, path)
 
+    async def job_restore_requests(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Применяет к базе бота восстановление, поставленное из Mini App."""
+        spool = self.settings.update_spool_dir
+        requests = await asyncio.to_thread(list_restore_requests, spool, max_age=600.0)
+        for path, payload in requests:
+            request_id = str(payload.get("id", ""))
+            raw_user = payload.get("user_id", 0)
+            user_id = (
+                raw_user
+                if isinstance(raw_user, int) and not isinstance(raw_user, bool)
+                else 0
+            )
+            if not valid_id(request_id) or user_id not in self.settings.admin_ids:
+                await asyncio.to_thread(remove, path)
+                continue
+            try:
+                rows = restore_rows_from_payload(payload)
+                applied = await asyncio.to_thread(
+                    self.storage.apply_backup_rows, rows, RESTORE_TABLES
+                )
+            except (ValueError, KeyError, TypeError, sqlite3.Error, OSError) as exc:
+                logger.warning("Не удалось применить бэкап %s: %s", request_id, exc)
+                await asyncio.to_thread(
+                    write_restore_status,
+                    spool,
+                    request_id,
+                    state="failed",
+                    progress=0,
+                    stage="Не удалось восстановить",
+                    detail="Проверьте журнал бота и повторите импорт.",
+                    applied={},
+                    user_id=user_id,
+                )
+                await asyncio.to_thread(remove, path)
+                continue
+            await asyncio.to_thread(
+                write_restore_status,
+                spool,
+                request_id,
+                state="done",
+                progress=100,
+                stage="Состояние восстановлено",
+                detail="Таблицы применены ботом.",
+                applied=applied,
+                user_id=user_id,
+            )
+            with suppress(sqlite3.Error, OSError):
+                await asyncio.to_thread(
+                    self.storage.audit,
+                    "backup_restore",
+                    telegram_id=user_id,
+                    params={"app": "bot", "tables": len(applied)},
+                    ok=True,
+                    result="mini-app",
+                )
+            await asyncio.to_thread(remove, path)
+
     async def job_finish_web_updates(self, _context: ContextTypes.DEFAULT_TYPE) -> None:
         await self._finish_web_updates()
 
@@ -1086,3 +1175,4 @@ class JobsMixin(BotBase):
             self.storage.prune_webapp_sessions, time.time() - 7 * 86400
         )
         await asyncio.to_thread(prune_statuses, self.settings.update_spool_dir)
+        await asyncio.to_thread(prune_restore_statuses, self.settings.update_spool_dir)

@@ -20,6 +20,11 @@ from telegram.ext import CommandHandler
 
 from vpsentra.app import MonitorBot
 from vpsentra.models import MonitorSnapshot, PanelHealth
+from vpsentra.restore_spool import (
+    read_restore_status,
+    restore_request_path,
+    write_restore_request,
+)
 from vpsentra.settings import Settings
 from vpsentra.update_spool import (
     read_status,
@@ -379,6 +384,77 @@ async def test_bot_receives_web_update_request(
     assert status is not None
     assert status["state"] == "awaiting_confirmation"
     assert status["progress"] == 20
+
+
+async def test_bot_applies_restore_request_from_mini_app(
+    bot_app: MonitorBot,
+) -> None:
+    request_id = "restoreABC1234567"
+    spool = bot_app.settings.update_spool_dir
+    write_restore_request(
+        spool,
+        request_id,
+        {
+            "id": request_id,
+            "user_id": ADMIN_ID,
+            "created_at": time.time(),
+            "rows": {
+                "alert_state": [["rule:cpu", "critical", 100.0, None, 0]],
+            },
+        },
+    )
+
+    await bot_app.job_restore_requests(None)  # type: ignore[arg-type]
+
+    status = read_restore_status(spool, request_id)
+    assert status is not None
+    assert status["state"] == "done"
+    assert status["applied"]["alert_state"] == 1
+    assert not restore_request_path(spool, request_id).exists()
+    states = bot_app.storage.list_alert_states()
+    assert [row["key"] for row in states] == ["rule:cpu"]
+    assert states[0]["state"] == "critical"
+    actions = [row["action"] for row in bot_app.storage.recent_audit(limit=10)]
+    assert "backup_restore" in actions
+
+
+async def test_bot_restore_rejects_foreign_and_bad_requests(
+    bot_app: MonitorBot,
+) -> None:
+    spool = bot_app.settings.update_spool_dir
+    foreign_id = "restoreFOREIGN123"
+    write_restore_request(
+        spool,
+        foreign_id,
+        {
+            "id": foreign_id,
+            "user_id": GUEST_ID,
+            "rows": {
+                "alert_state": [["rule:evil", "critical", 1.0, None, 0]],
+            },
+        },
+    )
+    await bot_app.job_restore_requests(None)  # type: ignore[arg-type]
+    assert not restore_request_path(spool, foreign_id).exists()
+    assert read_restore_status(spool, foreign_id) is None
+    assert bot_app.storage.list_alert_states() == []
+
+    bad_id = "restoreBADROW1234"
+    write_restore_request(
+        spool,
+        bad_id,
+        {
+            "id": bad_id,
+            "user_id": ADMIN_ID,
+            "rows": {"alert_state": [["too-short"]]},
+        },
+    )
+    await bot_app.job_restore_requests(None)  # type: ignore[arg-type]
+    status = read_restore_status(spool, bad_id)
+    assert status is not None
+    assert status["state"] == "failed"
+    assert not restore_request_path(spool, bad_id).exists()
+    assert bot_app.storage.list_alert_states() == []
 
 
 async def test_web_update_finishes_after_restart(
