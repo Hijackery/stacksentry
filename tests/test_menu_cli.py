@@ -348,11 +348,11 @@ def test_interactive_menu_navigates_with_arrow_keys() -> None:
                         break
             return out.decode("utf-8", "replace")
 
-        drain(0.3)
-        os.write(master, b"\x1b[B")
-        drain(0.2)
-        os.write(master, b"\r")
         output = drain(0.3)
+        os.write(master, b"\x1b[B")
+        output += drain(0.2)
+        os.write(master, b"\r")
+        output += drain(0.6)
         os.write(master, b"q")
         drain(0.2)
         os.write(master, b"0")

@@ -1125,3 +1125,17 @@ def test_env_paths_normalized_on_every_install() -> None:
 def test_caddy_does_not_bind_443_when_using_8443() -> None:
     text = INSTALL_SH.read_text(encoding="utf-8")
     assert "    http_port 80\n    https_port $port" in text
+
+
+def test_migration_restores_state_dir_ownership() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    block = text[
+        text.index("migrate_legacy_stacksentry() {") : text.index(
+            "migrate_legacy_stacksentry\n"
+        )
+    ]
+    assert (
+        'chown -R "$SERVICE_USER":"${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR"'
+        in block
+    )
+    assert 'chmod 640 "$STATE_DIR/state.db"' in block
