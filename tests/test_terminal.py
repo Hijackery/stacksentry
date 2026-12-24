@@ -598,6 +598,10 @@ def test_terminal_login_requires_totp_and_telegram_code() -> None:
     assert 'id="send-code"' in html
     assert 'id="code"' in html
     assert "Получить код в Telegram" in html
+    # Кнопка относится к коду из Telegram: она стоит после его поля, а не
+    # между полем TOTP и его подписью.
+    assert html.index('id="code"') < html.index('id="send-code"')
+    assert html.index('id="totp"') < html.index('for="code"')
     assert "/api/code" in js
     assert "totp:" in js
     assert "requestCode" in js
