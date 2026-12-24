@@ -1124,5 +1124,4 @@ def test_env_paths_normalized_on_every_install() -> None:
 
 def test_caddy_does_not_bind_443_when_using_8443() -> None:
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert "https_port $port" in text
-    assert '[ "$port" != "443" ] && caddy_http_port=8080' in text
+    assert "    http_port 80\n    https_port $port" in text

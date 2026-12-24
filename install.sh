@@ -2912,13 +2912,11 @@ webapp_auto_https() {
         backup="${caddyfile}.vpsentra.bak"
         cp -a "$caddyfile" "$backup" 2>/dev/null || backup=""
     fi
-    local caddy_http_port=80
-    [ "$port" != "443" ] && caddy_http_port=8080
     cat > "$caddyfile" <<EOF
 # VPSentra Mini App — generated automatically. Do not edit.
 {
     auto_https disable_redirects
-    http_port $caddy_http_port
+    http_port 80
     https_port $port
 }
 
