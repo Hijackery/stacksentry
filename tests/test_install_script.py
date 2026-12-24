@@ -999,7 +999,7 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
 
     text = INSTALL_SH.read_text(encoding="utf-8")
     m = re.search(
-        r"migrate_legacy_stacksentry\(\) \{\n(.*?)\n\}\n\nmigrate_legacy_stacksentry",
+        r"migrate_legacy_stacksentry\(\) \{\n(.*?)\n\}\n",
         text,
         re.DOTALL,
     )
@@ -1156,3 +1156,24 @@ def test_migration_restores_state_dir_ownership() -> None:
         in block
     )
     assert 'chmod 640 "$STATE_DIR/state.db"' in block
+
+
+def test_migration_runs_after_service_user_exists() -> None:
+    """chown перенесённой базы должен работать: пользователь уже создан."""
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    pos_user = text.index('SERVICE_GROUP="$(id -gn "$SERVICE_USER" 2>/dev/null')
+    pos_call = text.index("migrate_legacy_stacksentry\n", pos_user)
+    assert pos_user < pos_call
+    assert (
+        'chown "$SERVICE_USER":"${SERVICE_GROUP:-$SERVICE_USER}" "$STATE_DIR/state.db"'
+        in text
+    )
+    assert "state.db-*" in text
+
+
+def test_terminal_totp_secret_is_synced_with_bot() -> None:
+    text = INSTALL_SH.read_text(encoding="utf-8")
+    assert "Терминал использует тот же TOTP-секрет, что и 2FA" in text
+    menu = (BASE_DIR / "install" / "vpsentra-menu").read_text(encoding="utf-8")
+    assert "TERMINAL_TOTP_SECRET=$secret" in menu
+    assert "Секрет TOTP терминала синхронизирован с 2FA" in menu

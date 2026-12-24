@@ -181,6 +181,17 @@ def test_config_loads_totp_secret_and_custom_api(tmp_path) -> None:  # type: ign
     assert settings.totp_secret == TOTP_SECRET
     assert settings.telegram_api_url == "https://api.telegram.org"
 
+
+def test_config_accepts_bot_totp_secret_name(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    env = tmp_path / "custom.env"
+    env.write_text(
+        f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"
+        "TERMINAL_SECRET=" + "s" * 40 + "\n"
+        f"TOTP_SECRET={TOTP_SECRET}\n",
+        encoding="utf-8",
+    )
+    assert TerminalSettings.load(env).totp_secret == TOTP_SECRET
+
     env = tmp_path / "custom.env"
     env.write_text(
         f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_ADMIN_IDS=42\n"

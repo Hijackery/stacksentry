@@ -45,6 +45,7 @@ def _read_env(path: Path) -> dict[str, str]:
         "TELEGRAM_API_URL",
         "TERMINAL_SECRET",
         "TERMINAL_TOTP_SECRET",
+        "TOTP_SECRET",
         "TERMINAL_ACCESS_TOKEN",
         "TERMINAL_ACCESS_USER",
         "TERMINAL_REPLAY_DB",
@@ -147,9 +148,9 @@ class TerminalSettings:
             raise TerminalConfigError(
                 "TERMINAL_SECRET: нужен случайный секрет ≥ 32 символов"
             )
-        totp_secret = (
-            values.get("TERMINAL_TOTP_SECRET", "").strip().upper().replace(" ", "")
-        )
+        totp_secret = values.get("TERMINAL_TOTP_SECRET", "").strip().upper().replace(
+            " ", ""
+        ) or values.get("TOTP_SECRET", "").strip().upper().replace(" ", "")
         if not totp_secret:
             bot_env = Path(os.environ.get("PREFIX", "/opt/vpsentra")) / ".env"
             try:
