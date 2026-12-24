@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -547,19 +548,19 @@ def test_replay_is_durable_across_app_restarts(tmp_path, monkeypatch) -> None:  
                 "TELEGRAM_ADMIN_IDS=42",
                 "TERMINAL_SECRET=" + "s" * 40,
                 f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
-                f"TERMINAL_TOTP_SECRET={TOTP_SECRET}",
                 f"TERMINAL_REPLAY_DB={tmp_path / 'replay.db'}",
             ]
         ),
         encoding="utf-8",
     )
     settings = TerminalSettings.load(env)
+    _fake_totp(monkeypatch)
     init_data = _init_data()
     first_client = TestClient(create_app(settings))
-    first = _login(first_client, monkeypatch, init_data=init_data)
+    first = _login(first_client, monkeypatch, init_data=init_data, totp="111111")
     assert first.status_code == 200, first.text
     second_client = TestClient(create_app(settings))
-    second = _login(second_client, monkeypatch, init_data=init_data)
+    second = _login(second_client, monkeypatch, init_data=init_data, totp="222222")
     assert second.status_code == 401
     assert "уже использован" in second.text
 
@@ -677,7 +678,9 @@ def test_terminal_pty_has_job_control() -> None:
                     asyncio.to_thread(os.read, master, 4096), 5
                 )
         finally:
-            process.kill()
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
             await process.wait()
             os.close(master)
         return data.decode(errors="replace")
