@@ -6,14 +6,18 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
+import sqlite3
 import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl
 
 from ..totp import ReplayGuard
+
+logger = logging.getLogger("vpsentra.terminal.auth")
 
 __all__ = [
     "AuthError",
@@ -256,15 +260,44 @@ class TicketStore:
 
 
 class RateLimiter:
-    """Простой лимит попыток входа: N за окно."""
+    """Лимит попыток входа: N событий за окно.
 
-    def __init__(self, limit: int = 5, window: float = 60.0) -> None:
+    С ``store`` счётчики хранятся в SQLite: лимит переживает перезапуск и
+    действует для всех процессов с той же базой. Без ``store`` остаётся
+    локальная память процесса.
+    """
+
+    def __init__(
+        self,
+        limit: int = 5,
+        window: float = 60.0,
+        *,
+        store: Any = None,
+        namespace: str = "rate",
+    ) -> None:
         self.limit = limit
         self.window = window
+        self._store = store
+        self.namespace = namespace
         self._hits: dict[str, list[float]] = {}
 
     def allow(self, key: str, *, now: float | None = None) -> bool:
         moment = time.time() if now is None else now
+        if self._store is not None:
+            try:
+                return bool(
+                    self._store.allow_rate(
+                        f"{self.namespace}:{key}",
+                        self.limit,
+                        self.window,
+                        now=moment,
+                    )
+                )
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning(
+                    "Не удалось проверить лимит в SQLite (%s) — локальный счётчик",
+                    exc,
+                )
         hits = [item for item in self._hits.get(key, []) if moment - item < self.window]
         if len(hits) >= self.limit:
             self._hits[key] = hits

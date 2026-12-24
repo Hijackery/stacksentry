@@ -22,7 +22,7 @@ require confirmation and are available to the administrator only.
 - **Mini App**: overview, charts, subscriptions, maintenance, terminal, RU/EN, 3 themes.
 - **Security**: a dedicated user, a narrow sudoers list, 2FA, audit, masked secrets.
 
-Current version: **1.31.0**. Stable branch: `release`; development: `main`.
+Current version: **1.32.0**. Stable branch: `release`; development: `main`.
 Updates come from `release`: the “Check for updates” button in the bot, the Help
 section in the Mini App, or `sudo vpsentra-menu update-check`.
 [GitHub Releases](https://github.com/Hijackery/vpsentra/releases) hold offline
