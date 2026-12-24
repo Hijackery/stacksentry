@@ -1035,6 +1035,7 @@ def test_legacy_migration_copies_data_without_unbound_vars(tmp_path: Path) -> No
             f'PREFIX="{new_prefix}"',
             f'STATE_DIR="{new_state}"',
             'SERVICE_USER="vpsentra"',
+            f'WEBAPP_HOME="{tmp_path / "webapp"}"',
             f'LEGACY_PREFIX="{old_prefix}"',
             f'LEGACY_STATE="{old_state}"',
             f'PATH="{fake_bin}:$PATH"',
@@ -1117,3 +1118,5 @@ def test_env_paths_normalized_on_every_install() -> None:
     assert "s#^LOG_PATH=.*#LOG_PATH=$STATE_DIR/bot.log#" in block
     assert "s#/var/lib/stacksentry#$STATE_DIR#g" in block
     assert "s#^STATE_PATH=.*#STATE_PATH=$STATE_DIR/state.db#" in block
+    assert "s#^WEBAPP_STATE_PATH=.*#WEBAPP_STATE_PATH=$WEBAPP_HOME/state.db#" in block
+    assert "s#/var/lib/stacksentry-webapp#$WEBAPP_HOME#g" in block
