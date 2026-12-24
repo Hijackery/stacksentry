@@ -611,7 +611,8 @@ uninstall() {
         systemctl reset-failed "$SERVICE_NAME" >/dev/null 2>&1 || true
     fi
 
-    rm -f "$SUDOERS_PATH" "$WRAPPER_PATH" "$MENU_PATH" "$DOCTOR_PATH" /etc/vpsentra.conf
+    rm -f "$SUDOERS_PATH" "$WRAPPER_PATH" "$MENU_PATH" "$DOCTOR_PATH" \
+          /usr/local/bin/vpsentra-gui /usr/local/bin/stacksentry-gui /etc/vpsentra.conf
 
     # Терминал (если ставился) — отдельная служба, пользователь и секреты.
     if command -v systemctl >/dev/null 2>&1; then
@@ -773,7 +774,8 @@ migrate_legacy_stacksentry() {
           /usr/local/bin/stacksentry-ctl \
           /usr/local/bin/stacksentry-doctor \
           /usr/local/bin/stacksentry-agent \
-          /usr/local/bin/stacksentry-terminal 2>/dev/null || true
+          /usr/local/bin/stacksentry-terminal \
+          /usr/local/bin/stacksentry-gui 2>/dev/null || true
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload >/dev/null 2>&1 || true
     fi
@@ -2035,6 +2037,9 @@ install -o root -g root -m 0755 "$PREFIX/install/vpsentra-menu" "$MENU_PATH" \
 # Самодиагностика: sudo vpsentra-doctor
 install -o root -g root -m 0755 "$PREFIX/install/vpsentra-doctor" "$DOCTOR_PATH" \
     || fail "Не удалось поставить $DOCTOR_PATH"
+# Локальная веб-оболочка меню: sudo vpsentra-gui
+install -o root -g root -m 0755 "$PREFIX/install/vpsentra-gui" /usr/local/bin/vpsentra-gui \
+    || warn "Не удалось поставить /usr/local/bin/vpsentra-gui"
 
 # visudo лежит в sbin и не всегда в PATH у не-login root-сессии.
 VISUDO="$(command -v visudo 2>/dev/null || true)"

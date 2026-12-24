@@ -55,6 +55,7 @@ MENU_ROWS=(
     "4|Пороги и алерты"
     "5|Mini App и терминал"
     "6|Обслуживание и прочее"
+    "7|Графическая панель (веб)"
     "0|Выход"
 )
 
@@ -1084,6 +1085,7 @@ menu_read_key() {
             case "$a$b" in
                 "[A") printf 'UP' ;;
                 "[B") printf 'DOWN' ;;
+                "[D"|"") printf 'ESC' ;;
                 *) printf '' ;;
             esac
             ;;
@@ -1117,18 +1119,18 @@ menu_select() {
         MENU_SELECTED="$idx"
         clear_screen
         draw_menu "$(menu_status_line)"
-        printf '      %s↑/↓ — выбор, Enter — подтвердить, цифры — номер, q — назад%s\n' "$DIM" "$RESET"
+        printf '      %s↑/↓ — выбор, Enter — подтвердить, цифры — номер, q/Esc — назад%s\n' "$DIM" "$RESET"
         key="$(menu_read_key)"
         case "$key" in
             UP) idx=$(( (idx - 1 + ${#items[@]}) % ${#items[@]} )) ;;
             DOWN) idx=$(( (idx + 1) % ${#items[@]} )) ;;
-            ""|"EOF")
-                MENU_CHOICE="${items[$idx]}"
+            ESC|"BACK"|q|Q)
+                MENU_CHOICE="0"
                 menu_restore_tty
                 return 0
                 ;;
-            q|Q)
-                MENU_CHOICE="0"
+            ""|"EOF")
+                MENU_CHOICE="${items[$idx]}"
                 menu_restore_tty
                 return 0
                 ;;
@@ -1262,6 +1264,14 @@ submenu() {
     done
 }
 
+cmd_gui() {
+    need_root "gui"
+    local gui="/usr/local/bin/vpsentra-gui"
+    [ -x "$gui" ] || die "не найден $gui — перезапустите установщик"
+    info "Запускаю веб-оболочку. Откройте адрес из вывода и нажмите Ctrl+C для выхода."
+    "$gui"
+}
+
 menu() {
     CURRENT_ROWS=("${MENU_ROWS[@]}")
     CURRENT_TITLE="VPSentra — панель управления"
@@ -1278,6 +1288,7 @@ menu() {
             4) submenu limits "Пороги и алерты" ;;
             5) submenu web "Mini App и терминал" ;;
             6) submenu maint "Обслуживание и прочее" ;;
+            7) cmd_gui ;;
             0) exit 0 ;;
             *) warn "Нет такого раздела: $choice (0-$max)" ;;
         esac

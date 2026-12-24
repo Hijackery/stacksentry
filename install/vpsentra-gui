@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""VPSentra — локальная веб-оболочка для консольного меню.
+
+Запуск: sudo vpsentra-gui
+Слушает только 127.0.0.1, токен печатается в терминал и живёт до закрытия.
+Пункты и действия берутся из install/vpsentra-menu, чтобы GUI не расходился с CLI.
+"""
+
+from __future__ import annotations
+
+import html
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+PREFIX = Path(os.environ.get("PREFIX", "/opt/stacksentry"))
+MENU_FILE = PREFIX / "install" / "vpsentra-menu"
+ENV_FILE = PREFIX / ".env"
+BIN = "/usr/local/bin/vpsentra-menu"
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("VPSENTRA_GUI_PORT", "8799"))
+TOKEN = secrets.token_urlsafe(24)
+
+SECRET_KEYS = {
+    "TELEGRAM_BOT_TOKEN", "PANEL_API_TOKEN", "PANEL_PASSWORD",
+    "TERMINAL_SECRET", "TERMINAL_TOTP_SECRET", "WEBAPP_SECRET",
+}
+
+CMD_MAP = {
+    "cmd_status": ["status"],
+    "cmd_show": ["show"],
+    "cmd_detect": ["detect"],
+    "cmd_explain": ["explain"],
+    "cmd_webapp": ["webapp"],
+    "cmd_totp": ["totp"],
+    "cmd_terminal": ["terminal"],
+    "cmd_terminal_root on": ["terminal-root", "on"],
+    "cmd_terminal_root off": ["terminal-root", "off"],
+    "cmd_restart": ["restart"],
+    "cmd_restart_xray": ["restart-xray"],
+    "cmd_update_check": ["update-check"],
+    "cmd_update": ["update"],
+    "cmd_uninstall": ["uninstall"],
+}
+
+
+def _parse_rows(text: str, name: str) -> list[tuple[str, str]]:
+    m = re.search(rf"^{name}=\((.*?)\n\)", text, re.DOTALL | re.MULTILINE)
+    if not m:
+        return []
+    return [
+        (spec.split("|", 1)[0], spec.split("|", 1)[1])
+        for spec in re.findall(r'"([^"]+)"', m.group(1))
+        if "|" in spec
+    ]
+
+
+def _parse_actions(text: str) -> dict[str, str]:
+    actions: dict[str, str] = {}
+    for m in re.finditer(r'^\s*([a-z]+):(\d+)\)\s*(.*?)\s*;;', text, re.MULTILINE):
+        actions[f"{m.group(1)}:{m.group(2)}"] = m.group(3).strip()
+    return actions
+
+
+def _env_values() -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values
+
+
+def _run(*args: str) -> tuple[int, str]:
+    try:
+        result = subprocess.run(
+            [BIN, *args],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        return result.returncode, (result.stdout + result.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+
+
+GROUPS = [
+    ("", "Обзор"),
+    ("diag", "Диагностика и обслуживание"),
+    ("tg", "Telegram и уведомления"),
+    ("panel", "Панель и доступы"),
+    ("limits", "Пороги и алерты"),
+    ("web", "Mini App и терминал"),
+    ("maint", "Обслуживание и прочее"),
+]
+SUB_NAMES = {"diag": "SUB_DIAG", "tg": "SUB_TG", "panel": "SUB_PANEL",
+             "limits": "SUB_LIMITS", "web": "SUB_WEB", "maint": "SUB_MAINT"}
+
+
+def _page(group: str, message: str = "", *, editing_key: str = "") -> str:
+    menu_text = MENU_FILE.read_text(encoding="utf-8") if MENU_FILE.is_file() else ""
+    actions = _parse_actions(menu_text)
+    env = _env_values()
+    rows = _parse_rows(menu_text, "MENU_ROWS") if not group else _parse_rows(
+        menu_text, SUB_NAMES.get(group, "")
+    )
+
+    cards: list[str] = []
+    for key, label in rows:
+        if key in {"g", "s"} or key == "0":
+            continue
+        if not group:
+            cards.append(
+                f'<a class="card" href="/?g={key}"><b>{html.escape(key)}.</b> '
+                f'{html.escape(label)}</a>'
+            )
+            continue
+        action = actions.get(f"{group}:{key}", "")
+        if action.startswith("menu_edit_key "):
+            edit_key = action.split(None, 1)[1]
+            value = env.get(edit_key, "")
+            if edit_key in SECRET_KEYS and value:
+                value = f"{value[:6]}···{value[-4:]}"
+            edit_link = f"/?g={group}&edit={edit_key}"
+            cards.append(
+                f'<div class="card"><a href="{edit_link}"><b>{html.escape(key)}.</b> '
+                f'{html.escape(label)}</a><span class="val">{html.escape(value or "—")}</span></div>'
+            )
+        elif action:
+            cards.append(
+                f'<form method="post" action="/run">'
+                f'<input type="hidden" name="g" value="{group}">'
+                f'<input type="hidden" name="action" value="{html.escape(action)}">'
+                f'<button class="card" type="submit"><b>{html.escape(key)}.</b> '
+                f'{html.escape(label)}</button></form>'
+            )
+
+    editor = ""
+    if editing_key:
+        current = env.get(editing_key, "")
+        editor = (
+            '<div class="output"><h3>Изменить ' + html.escape(editing_key) + '</h3>'
+            '<form method="post" action="/set">'
+            f'<input type="hidden" name="g" value="{group}">'
+            f'<input type="hidden" name="key" value="{html.escape(editing_key)}">'
+            f'<input name="value" value="{html.escape(current)}" autocomplete="off">'
+            '<button type="submit">Сохранить</button></form></div>'
+        )
+
+    nav = "".join(
+        f'<a class="nav{" active" if g == group else ""}" href="/?g={g}">{html.escape(title)}</a>'
+        for g, title in GROUPS
+    )
+    back = (
+        '<a class="back" href="/">← Главное меню</a>' if group else ""
+    )
+    status = _run("status")[1].splitlines()[:2]
+    status_text = html.escape(" ".join(status))
+
+    return f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPSentra — панель</title>
+<style>
+:root{{--bg:#0b1017;--panel:#121b26;--border:#223041;--text:#e6edf3;--muted:#8b98a5;--accent:#4cc2ff}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}}
+.wrap{{display:flex;min-height:100vh}}aside{{width:250px;flex:0 0 250px;background:var(--panel);border-right:1px solid var(--border);padding:16px}}
+.brand{{font-weight:800;font-size:19px;margin-bottom:4px}}.status{{color:var(--muted);font-size:12px;margin-bottom:16px}}
+.nav{{display:block;padding:9px 10px;border-radius:8px;color:var(--muted);text-decoration:none;margin-bottom:3px}}
+.nav:hover,.nav.active{{background:#1c2a3a;color:var(--text)}}main{{flex:1;padding:24px;max-width:900px}}
+h1{{margin:0 0 16px;font-size:22px}}.back{{display:inline-block;margin-bottom:14px;color:var(--accent);text-decoration:none}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}}
+.card{{display:block;width:100%;text-align:left;padding:13px 15px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);text-decoration:none;font:inherit;cursor:pointer}}
+.card:hover{{border-color:var(--accent)}}.val{{display:block;margin-top:4px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}}
+.output{{margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:10px;background:#0a1017}}
+pre{{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#a9c7d9}}
+input{{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#0a1017;color:var(--text);font:inherit}}
+button{{padding:9px 14px;border:0;border-radius:8px;background:var(--accent);color:#04202d;font-weight:700;cursor:pointer}}
+</style></head><body><div class="wrap"><aside>
+<div class="brand">VPSentra</div><div class="status">{status_text}</div>{nav}
+</aside><main><h1>{html.escape(dict(GROUPS).get(group, "Разделы"))}</h1>{back}
+<div class="grid">{"".join(cards)}</div>{editor}
+{message}</main></div></body></html>"""
+
+
+def _authorized(handler: BaseHTTPRequestHandler) -> bool:
+    parsed = urlparse(handler.path)
+    token = parse_qs(parsed.query).get("token", [""])[0]
+    return secrets.compare_digest(token, TOKEN)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, body: str, code: int = HTTPStatus.OK) -> None:
+        raw = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _redirect(self, url: str) -> None:
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", url)
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if not _authorized(self):
+            self._send("Токен неверен. Перезапустите vpsentra-gui.", HTTPStatus.UNAUTHORIZED)
+            return
+        qs = parse_qs(urlparse(self.path).query)
+        group = qs.get("g", [""])[0]
+        editing = qs.get("edit", [""])[0]
+        self._send(_page(group, editing_key=editing))
+
+    def do_POST(self) -> None:
+        if not _authorized(self):
+            self._send("Токен неверен.", HTTPStatus.UNAUTHORIZED)
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        form = parse_qs(self.rfile.read(min(length, 65536)).decode("utf-8", "replace"))
+        group = form.get("g", [""])[0]
+        token_q = f"?token={TOKEN}&g={group}"
+
+        if urlparse(self.path).path == "/set":
+            key = form.get("key", [""])[0]
+            value = form.get("value", [""])[0]
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
+                self._redirect("/" + token_q)
+                return
+            rc, out = _run("set", key, value)
+            result = f"<div class='output'><h3>{'Готово' if rc == 0 else 'Ошибка'}</h3><pre>{html.escape(out)}</pre></div>"
+            self._send(_page(group, result))
+            return
+
+        action = form.get("action", [""])[0]
+        argv = CMD_MAP.get(action)
+        if argv is None and action.startswith("menu_edit_key "):
+            self._redirect(f"/{token_q}&edit={action.split(None, 1)[1]}")
+            return
+        if argv is None:
+            self._send(_page(group, "<div class='output'>Неизвестное действие</div>"))
+            return
+        rc, out = _run(*argv)
+        result = f"<div class='output'><h3>{'Готово' if rc == 0 else 'Код ' + str(rc)}</h3><pre>{html.escape(out or '(пусто)')}</pre></div>"
+        self._send(_page(group, result))
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+
+def main() -> None:
+    if os.geteuid() != 0:
+        sys.exit("Нужен root: sudo vpsentra-gui")
+    if not MENU_FILE.is_file():
+        sys.exit(f"Не найден {MENU_FILE}")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"VPSentra GUI: http://{HOST}:{PORT}/?token={TOKEN}")
+    print("Слушает только localhost. Нажмите Ctrl+C для остановки.")
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()
