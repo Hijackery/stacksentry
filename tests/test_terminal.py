@@ -336,10 +336,11 @@ def test_health_hides_config_when_proxied(tmp_path) -> None:  # type: ignore[no-
     proxied = client.get("/api/health", headers={"X-Forwarded-For": "203.0.113.9"})
     assert proxied.status_code == 200
     body = proxied.json()
-    assert body["ok"] is True
+    assert body == {"ok": True}
     assert "root" not in body
     assert "ssh" not in body
     assert "code" not in body
+    assert "parent_origins" not in body
     allowed = client.get(
         "/api/health",
         headers={
@@ -348,6 +349,10 @@ def test_health_hides_config_when_proxied(tmp_path) -> None:  # type: ignore[no-
         },
     )
     assert allowed.json()["code"] is True
+    assert set(allowed.json()["parent_origins"]) == {
+        "https://web.telegram.org",
+        "https://*.telegram.org",
+    }
     same_origin = client.get(
         "/api/health",
         headers={"X-Forwarded-For": "203.0.113.9", "Sec-Fetch-Site": "same-origin"},
@@ -358,6 +363,7 @@ def test_health_hides_config_when_proxied(tmp_path) -> None:  # type: ignore[no-
         headers={"X-Forwarded-For": "203.0.113.9", "Sec-Fetch-Site": "cross-site"},
     )
     assert "root" not in cross.json()
+    assert "parent_origins" not in cross.json()
 
 
 @pytest.mark.asyncio
