@@ -1,0 +1,25 @@
+name: apply-patch
+on:
+  push:
+    branches: [fix/terminal-health-1.32.1]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tr -d '\n' < .apply_parts/patch | base64 -d | xz -d > /tmp/change.patch
+          git apply --index /tmp/change.patch
+          rm -rf .apply_parts
+          git rm .github/workflows/apply-patch.yml
+          git add -A
+          git commit -m "fix: /api/health терминала не отдаёт parent_origins посторонним (1.32.1)"
+          git push origin HEAD:fix/terminal-health-1.32.1
