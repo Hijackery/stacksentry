@@ -7,11 +7,14 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -391,3 +394,23 @@ def test_gui_default_prefix_matches_installer() -> None:
     gui = (BASE_DIR / "install" / "vpsentra-gui").read_text(encoding="utf-8")
     assert '"/opt/vpsentra"' in gui
     assert "/opt/stacksentry" not in gui
+
+
+def test_gui_authorization_handles_non_ascii_token() -> None:
+    loader = SourceFileLoader(
+        "vpsentra_gui_test", str(BASE_DIR / "install" / "vpsentra-gui")
+    )
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    gui = cast(Any, importlib.util.module_from_spec(spec))
+    loader.exec_module(gui)
+
+    class Handler:
+        def __init__(self, path: str, headers: dict[str, str]) -> None:
+            self.path = path
+            self.headers = headers
+
+    assert gui._authorized(Handler("/?token=%C3%A9", {})) is False
+    assert gui._authorized(Handler(f"/?token={gui.TOKEN}", {})) is True
+    assert gui._content_length(Handler("/", {"Content-Length": "abc"})) == 0
+    assert gui._content_length(Handler("/", {"Content-Length": "999999"})) == 65536

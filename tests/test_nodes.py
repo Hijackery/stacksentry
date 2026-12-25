@@ -19,6 +19,7 @@ from telegram.constants import ChatType
 
 from vpsentra.alerts import Rule
 from vpsentra.app import MonitorBot
+from vpsentra.masking import mask_telegram_id
 from vpsentra.models import (
     MonitorSnapshot,
     PanelHealth,
@@ -222,6 +223,7 @@ def test_nodes_api_requires_login_and_lists_rows(
     body = response.json()
     assert body["local"]["node"] == "central"
     assert body["local"]["source"] == "local"
+    assert body["user"] == mask_telegram_id(ADMIN_ID)
     assert [row["node"] for row in body["nodes"]] == ["vps2", "vps9"]
     assert body["nodes"][0]["online"] is False
     assert body["nodes"][1]["online"] is True
