@@ -294,11 +294,15 @@ async def _bridge(ws: WebSocket, settings: TerminalSettings, *, root: bool) -> N
 def create_app(settings: TerminalSettings) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     tickets = TicketStore(settings.secret, ttl=settings.session_ttl)
-    limiter = RateLimiter(limit=5, window=60.0)
-    code_limiter = RateLimiter(limit=5, window=60.0)
-    preauth_limiter = RateLimiter(limit=20, window=60.0)
-    codes = LoginCodeStore(settings.secret)
     replay_store = Storage(Path(settings.replay_db)) if settings.replay_db else None
+    limiter = RateLimiter(limit=5, window=60.0, store=replay_store, namespace="login")
+    code_limiter = RateLimiter(
+        limit=5, window=60.0, store=replay_store, namespace="code"
+    )
+    preauth_limiter = RateLimiter(
+        limit=20, window=60.0, store=replay_store, namespace="preauth"
+    )
+    codes = LoginCodeStore(settings.secret)
     claim = replay_store.claim_replay if replay_store is not None else None
     app.state.replay_store = replay_store
     totp_replay = ReplayGuard(ttl=120.0, claim=claim)

@@ -45,6 +45,44 @@ def _init_data(user_id: int = 42, *, auth_date: int | None = None) -> str:
     return urlencode({**data, "hash": digest})
 
 
+def test_rate_limiter_persists_and_shared_in_sqlite(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from vpsentra.terminal.auth import RateLimiter
+
+    path = tmp_path / "limits.db"
+    first = Storage(path)
+    second = Storage(path)
+    try:
+        one = RateLimiter(limit=2, window=60.0, store=first, namespace="login")
+        two = RateLimiter(limit=2, window=60.0, store=second, namespace="login")
+        other = RateLimiter(limit=2, window=60.0, store=first, namespace="code")
+        assert one.allow("ip", now=1000.0)
+        assert two.allow("ip", now=1000.0)
+        assert not one.allow("ip", now=1000.0)
+        assert not two.allow("ip", now=1001.0)
+        assert other.allow("ip", now=1000.0)
+    finally:
+        first.close()
+        second.close()
+    third = Storage(path)
+    try:
+        restarted = RateLimiter(limit=2, window=60.0, store=third, namespace="login")
+        assert not restarted.allow("ip", now=1005.0)
+        assert restarted.allow("ip", now=1061.0)
+    finally:
+        third.close()
+
+
+def test_terminal_rate_limit_survives_restart(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    settings = _settings(tmp_path)
+    _capture_codes(monkeypatch)
+    client = TestClient(create_app(settings))
+    for _ in range(20):
+        client.post("/api/code", json={})
+    assert client.post("/api/code", json={}).status_code == 429
+    restarted = TestClient(create_app(settings))
+    assert restarted.post("/api/code", json={}).status_code == 429
+
+
 def test_unreadable_env_path_does_not_crash_startup(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     def deny(_path: Path) -> bool:
         raise PermissionError(13, "Permission denied")

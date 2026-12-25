@@ -96,6 +96,16 @@ CREATE TABLE IF NOT EXISTS replay_keys (
 
 CREATE INDEX IF NOT EXISTS idx_replay_expires ON replay_keys(expires);
 
+CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT NOT NULL,
+    ts REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_key_ts
+    ON rate_limits(key, ts);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limits_ts ON rate_limits(ts);
+
 CREATE TABLE IF NOT EXISTS revoked_sessions (
     jti TEXT PRIMARY KEY,
     revoked_at REAL NOT NULL,
@@ -916,6 +926,41 @@ class Storage:
                 (key, expires),
             )
             return cur.rowcount == 1
+
+    def allow_rate(
+        self,
+        key: str,
+        limit: int,
+        window: float,
+        *,
+        now: float | None = None,
+    ) -> bool:
+        """Атомарно проверяет лимит N событий за окно и записывает событие.
+
+        Счётчики в SQLite: лимит сохраняется после перезапуска процесса и
+        общий для нескольких процессов, которые пишут в одну базу.
+        """
+        moment = time.time() if now is None else now
+        cutoff = moment - max(1.0, window)
+        with self._lock:
+            try:
+                self.conn.execute("BEGIN IMMEDIATE")
+                self.conn.execute("DELETE FROM rate_limits WHERE ts <= ?", (cutoff,))
+                row = self.conn.execute(
+                    "SELECT COUNT(*) FROM rate_limits WHERE key = ?", (key,)
+                ).fetchone()
+                allowed = int(row[0]) < limit
+                if allowed:
+                    self.conn.execute(
+                        "INSERT INTO rate_limits (key, ts) VALUES (?, ?)",
+                        (key, moment),
+                    )
+                self.conn.execute("COMMIT")
+            except BaseException:
+                with suppress(sqlite3.Error):
+                    self.conn.execute("ROLLBACK")
+                raise
+        return allowed
 
     # --------------------------------------------------- revoked sessions
 
