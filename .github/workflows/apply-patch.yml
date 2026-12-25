@@ -1,0 +1,29 @@
+name: Apply patch
+
+on:
+  push:
+    branches:
+      - fix/security-audit-1.32.2
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/security-audit-1.32.2
+          fetch-depth: 0
+      - name: Apply
+        run: |
+          set -euo pipefail
+          tr -d '\n' < .apply_parts/patch | base64 -d | xz -d > /tmp/patch.diff
+          git apply --index /tmp/patch.diff
+          rm -rf .apply_parts .github/workflows/apply-patch.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore: apply patch"
+          git push
