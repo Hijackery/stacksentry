@@ -2034,6 +2034,50 @@ def test_auth_screen_uses_brand_logo_not_legacy_initials() -> None:
     assert 't("нет данных", "no data")' in script
 
 
+def test_metrics_requires_token_behind_reverse_proxy(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    assert client.get("/metrics").status_code == 200
+    # Caddy ходит с loopback: без токена внешний запрос не должен видеть метрики.
+    proxied = client.get("/metrics", headers={"X-Forwarded-For": "203.0.113.9"})
+    assert proxied.status_code == 401
+    forwarded = client.get("/metrics", headers={"Forwarded": "for=203.0.113.9"})
+    assert forwarded.status_code == 401
+
+
+def test_api_post_body_limit_returns_413_before_auth(
+    make_settings: Callable[..., Settings], storage: Storage
+) -> None:
+    settings = make_settings(webapp_enabled=True, webapp_secret=SECRET)
+    app = create_app(
+        _config(settings),
+        monitor=FakeMonitor(),  # type: ignore[arg-type]
+        storage=storage,
+    )
+    client = TestClient(app)
+    too_big = client.post(
+        "/api/backup/export",
+        content=b"x" * (64 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert too_big.status_code == 413
+    # Импорт бэкапа допускает файл до 8 МБ: тело 70 КБ не режется общим лимитом.
+    import_body = json.dumps({"data": "x" * 70_000, "passphrase": "password1"})
+    large_import = client.post(
+        "/api/backup/import",
+        content=import_body,
+        headers={"Content-Type": "application/json"},
+    )
+    assert large_import.status_code == 401
+
+
 def test_metrics_non_ascii_token_returns_401(
     make_settings: Callable[..., Settings], storage: Storage
 ) -> None:

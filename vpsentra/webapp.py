@@ -804,9 +804,21 @@ def create_app(
 
     @app.middleware("http")
     async def headers(request: Request, call_next: Any) -> Any:
-        if request.method == "POST" and request.url.path == "/api/session":
+        # Тело читается до проверки cookie, поэтому лимит нужен всем POST,
+        # а не только входу: иначе один запрос займёт память процесса.
+        if (
+            request.method in {"POST", "PUT", "PATCH"}
+            and request.url.path.startswith("/api/")
+            and request.url.path != "/api/agent/snapshot"
+        ):
+            limit = (
+                BACKUP_MAX_FILE * 2
+                if request.url.path == "/api/backup/import"
+                else MAX_AUTH_BODY
+            )
             length = request.headers.get("content-length", "")
-            if not length.isdigit() or int(length) > MAX_AUTH_BODY:
+            too_big = length and (not length.isdigit() or int(length) > limit)
+            if too_big or (request.url.path == "/api/session" and not length.isdigit()):
                 return JSONResponse(
                     {"detail": "слишком большой запрос"}, status_code=413
                 )
@@ -1755,8 +1767,14 @@ def create_app(
                 raise HTTPException(status_code=401, detail="нужен токен метрик")
         else:
             # Без токена /metrics открыт только локальному Prometheus.
+            # За обратным прокси loopback — это прокси, а не локальный клиент:
+            # X-Forwarded-For/Forwarded приходит снаружи, и без токена нельзя.
             client = request.client.host if request.client else ""
-            if client not in {"127.0.0.1", "::1", "testclient", ""}:
+            proxied = bool(
+                request.headers.get("x-forwarded-for")
+                or request.headers.get("forwarded")
+            )
+            if proxied or client not in {"127.0.0.1", "::1", "testclient", ""}:
                 raise HTTPException(status_code=401, detail="нужен токен метрик")
         samples = await asyncio.to_thread(analytics.count_samples)
         pending = await asyncio.to_thread(analytics.count_pending_alerts)
@@ -1872,7 +1890,7 @@ def create_app(
             "local": rows[0],
             "nodes": rows[1:],
             "offline_after": NODE_OFFLINE_SECONDS,
-            "user": user_id,
+            "user": mask_telegram_id(user_id),
         }
 
     @app.get("/api/search")

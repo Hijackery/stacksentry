@@ -196,14 +196,34 @@ button{{padding:9px 14px;border:0;border-radius:8px;background:var(--accent);col
 {message}</main></div></body></html>"""
 
 
+def _token_matches(candidate: str) -> bool:
+    """Сравнение токена в байтах: compare_digest падает на не-ASCII строках."""
+    try:
+        return secrets.compare_digest(
+            candidate.encode("utf-8"), TOKEN.encode("utf-8")
+        )
+    except (TypeError, UnicodeError):
+        return False
+
+
+def _content_length(handler: BaseHTTPRequestHandler) -> int:
+    """Размер тела POST: битый заголовок не должен ронять обработчик."""
+    raw = handler.headers.get("Content-Length", "0")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(value, 65536))
+
+
 def _authorized(handler: BaseHTTPRequestHandler) -> bool:
     parsed = urlparse(handler.path)
     token = parse_qs(parsed.query).get("token", [""])[0]
-    if token and secrets.compare_digest(token, TOKEN):
+    if token and _token_matches(token):
         return True
     cookie = handler.headers.get("Cookie", "")
     match = re.search(r"vpsentra_gui_token=([A-Za-z0-9_-]+)", cookie)
-    return bool(match and secrets.compare_digest(match.group(1), TOKEN))
+    return bool(match and _token_matches(match.group(1)))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -277,8 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         if not _authorized(self):
             self._send("Токен неверен.", HTTPStatus.UNAUTHORIZED)
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        form = parse_qs(self.rfile.read(min(length, 65536)).decode("utf-8", "replace"))
+        length = _content_length(self)
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         group = form.get("g", [""])[0]
         if urlparse(self.path).path == "/set":
             key = form.get("key", [""])[0]
