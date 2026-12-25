@@ -531,7 +531,9 @@ def create_app(settings: TerminalSettings) -> FastAPI:
             or (not proxied and client in {"127.0.0.1", "::1", "testclient"})
         )
         if not trusted:
-            return {"ok": True, "parent_origins": parent_origins}
+            # Посторонним — только признак жизни: список разрешённых
+            # родительских origin'ов раскрывает домены установки.
+            return {"ok": True}
         return {
             "ok": True,
             "parent_origins": parent_origins,
